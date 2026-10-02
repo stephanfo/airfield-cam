@@ -134,6 +134,16 @@ verifier() {  # verifier <chemin> <code attendu> <intitulé>
     fi
 }
 
+redirige() {  # redirige <chemin> <intitulé> — 301 attendu vers la page (BASE)
+    sortie="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$PORT$BASE$1")"
+    if [ "$sortie" = "301 http://127.0.0.1:$PORT$BASE" ]; then
+        printf '  ok    301  %s\n' "$2"
+    else
+        printf '  ECHEC %s  %s  (attendu 301 vers %s)\n' "$sortie" "$2" "$BASE"
+        echec=1
+    fi
+}
+
 # Les URL de snap/ sont les seules qui comptent vraiment : c'est la zone où
 # la caméra écrit, donc la seule qu'un tiers peut alimenter.
 attentes_nominales() {
@@ -153,7 +163,9 @@ attentes_nominales() {
     verifier 'snap/2026/06/11/x.pHtMl'                403 'snap/ : .phtml, casse mélangée'
     verifier 'snap/2026/06/11/notes.txt'              403 'snap/ : fichier hors contrat'
     verifier 'snap/shell.php'                         403 'snap/ : PHP à la racine'
-    verifier 'snap/'                                  403 'snap/ : listing'
+    verifier 'snap/2026/'                             403 'snap/ : listing'
+    redirige 'snap/'                                  'ancienne adresse snap/'
+    redirige 'snap'                                   'ancienne adresse snap'
 }
 
 echo "Apache   : $HTTPD"

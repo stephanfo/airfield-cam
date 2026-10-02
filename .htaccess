@@ -73,6 +73,15 @@ RewriteRule ^\.git - [F,L]
 # doc/DEPLOIEMENT.md §2.
 RewriteRule ^_?site/ - [F,L]
 
+# Ancienne adresse de la page : <base>snap/ (favoris, liens partagés). Redirigée
+# vers la page plutôt que refusée — l'ErrorDocument 403 servirait sinon la page
+# sous l'URL snap/, où ses chemins relatifs (snap/AAAA/...) ne résolvent plus.
+# Ne concerne que le dossier lui-même : ce qui est *sous* snap/ reste décidé par
+# la liste blanche juste après. La cible est relue dans REQUEST_URI pour ne pas
+# dupliquer RewriteBase.
+RewriteCond %{REQUEST_URI} ^(.*/)snap/?$
+RewriteRule ^snap/?$ %1 [R=301,L]
+
 # Zone d'écriture de la caméra : liste blanche du contrat de nommage. Seul un
 # chemin AAAA/MM/JJ/<prefixe>_<canal>_<horodatage>.jpg est servi ; tout le
 # reste est refusé, quelle que soit l'extension.

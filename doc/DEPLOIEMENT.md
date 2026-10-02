@@ -67,6 +67,7 @@ l'hébergeur applique bien le fichier, ce qu'aucun test local ne peut dire.
       documentation ni sa version assemblée n'ont à être servies ici)
 - [ ] `GET <base>.git/HEAD` → **403/404** (si le dépôt est déployé tel quel)
 - [ ] `GET <base>snap/2026/` → **403**, pas de listing de dossier
+- [ ] `GET <base>snap/` → **301** vers `<base>` (ancienne adresse de la page)
 
 ### Le dossier d'upload n'exécute rien
 
