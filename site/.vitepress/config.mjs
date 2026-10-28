@@ -7,6 +7,21 @@ import { defineConfig } from 'vitepress'
 // après un changement de sous-domaine, sans que rien n'échoue.
 const domaine = readFileSync(new URL('../CNAME', import.meta.url), 'utf8').trim()
 
+const DESCRIPTIONS = {
+  'doc/index.md':
+    "Documentation d'Airfield Cam : la webcam d'un terrain d'aviation, image en direct et timelapse, en PHP 8 sans dépendance, sans build ni cron.",
+  'README.md':
+    'Installer Airfield Cam : déposer les fichiers PHP, créer la configuration et le dossier des images, régler le nom des fichiers envoyés par la caméra.',
+  'doc/DEPLOIEMENT.md':
+    'Mettre Airfield Cam en production : vérifications avant et après la mise en ligne, problèmes courants et mises à jour.',
+  'doc/PRD.md':
+    "Spécification produit d'Airfield Cam : ce que la page webcam d'un aérodrome doit faire, pour qui, et pourquoi ces choix.",
+  'doc/TECHNIQUE.md':
+    "Documentation technique d'Airfield Cam : architecture, contrats d'API (dernière image, timelapse) et contraintes d'implémentation.",
+  'doc/SECURITE.md':
+    "Revue de sécurité d'Airfield Cam : dossier de dépôt FTP, liste blanche des fichiers servis, .htaccess, et la raison de chaque protection.",
+}
+
 export default defineConfig({
   title: 'Airfield Cam',
   description:
@@ -64,6 +79,15 @@ export default defineConfig({
   // ignoreDeadLinks: false,
 
   sitemap: { hostname: `https://${domaine}/` },
+
+  // Description propre aux pages principales : sans elle, toutes reprennent celle du site et
+  // s'affichent avec la même phrase dans les résultats de recherche. Tenue ici plutôt qu'en
+  // frontmatter, que GitHub afficherait en tableau en tête de chaque document.
+  transformPageData: (pageData) => ({
+    // Le h1 du README est le nom du projet : en <title>, la page se confondrait avec l'accueil.
+    ...(pageData.relativePath === 'README.md' && { title: 'Installation et prise en main' }),
+    ...(DESCRIPTIONS[pageData.relativePath] && { description: DESCRIPTIONS[pageData.relativePath] }),
+  }),
 
   // URL canonique de chaque page, celle que liste le sitemap (avec .html : pas de cleanUrls).
   // La vitrine porte la sienne en dur dans site/index.html.
