@@ -65,6 +65,15 @@ export default defineConfig({
 
   sitemap: { hostname: `https://${domaine}/` },
 
+  // URL canonique de chaque page, celle que liste le sitemap (avec .html : pas de cleanUrls).
+  // La vitrine porte la sienne en dur dans site/index.html.
+  transformHead: ({ pageData }) => {
+    const chemin = pageData.relativePath
+      .replace(/(^|\/)index\.md$/, '$1')
+      .replace(/\.md$/, '.html')
+    return [['link', { rel: 'canonical', href: `https://${domaine}/${chemin}` }]]
+  },
+
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/assets/favicon.svg' }],
     // THEME_COLOR de config.example.php : le site et l'application affichent la même couleur
@@ -169,7 +178,8 @@ export default defineConfig({
     outlineTitle: 'Sur cette page',
 
     footer: {
-      message: 'Publié sous licence AGPL-3.0.',
+      message:
+        'Publié sous licence AGPL-3.0 par <a href="https://stephane.ratelet.fr/">Stéphane Ratelet</a>.',
       copyright: 'Une caméra, un dossier FTP, quelques fichiers PHP. Rien d’autre.',
     },
   },
