@@ -2,9 +2,16 @@
 /**
  * index.php — page de consultation de la webcam.
  *
- * Vue Live (dernière image, auto-refresh, download, URL stable pour applis)
- * et mode Timelapse (rejeu de la dernière heure, lecture/pause, vitesse,
- * navigation pas-à-pas, slider).
+ * Vue Live (dernière image, auto-refresh, download, URL stable pour applis),
+ * mode Timelapse (rejeu de la dernière heure, lecture/pause, vitesse,
+ * navigation pas-à-pas, slider) et, pour un jeton `history`, mode Historique
+ * (même lecteur, sur un jour et une plage horaire choisis).
+ *
+ * Accès : voir lib_access.php. En mode token, sans jeton valide, 404.
+ * Le jeton reçu en `?t=` est déposé en cookie puis retiré de la barre
+ * d'adresse (history.replaceState) : la page est servie directement, sans
+ * redirection, pour que l'aperçu de lien (Open Graph) des messageries
+ * fonctionne aussi sur un lien à jeton.
  *
  * Endpoints associés : latest.php (image stable), images.php (liste JSON).
  * Textes et réglages : config.php. Voir doc/PRD.md et doc/TECHNIQUE.md.
@@ -18,6 +25,36 @@
  */
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+
+// Ménage de la rétention AVANT le contrôle d'accès : voir cleanup_throttled().
+cleanup_throttled(latest_image(), time());
+
+// « Oublier ce lien » : efface le cookie de cet appareil. Pas de jeton requis
+// (il n'y a rien à protéger dans un effacement) ; réponse neutre.
+if (isset($_GET['oublier'])) {
+    access_headers();
+    access_clear_cookie();
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store, max-age=0');
+    echo "Lien oublié sur cet appareil. Pour revenir, rouvrir le lien reçu.\n";
+    exit;
+}
+
+$rights = access_require();
+if ($rights['via'] === 'param' && $rights['token'] !== null) {
+    access_set_cookie($rights['token']);
+}
+// Droits exposés à l'interface. Rien de sensible : ils ne font qu'afficher
+// des contrôles, chaque endpoint revérifie le jeton.
+$canOriginal = PRIVACY_MASK !== [] && ($rights['unmasked'] || $rights['admin']);
+$ui = [
+    'history'  => $rights['history'],
+    'original' => $canOriginal,
+    'admin'    => $rights['admin'],
+    // Le jeton n'est rendu qu'à son porteur, pour l'URL stable latest.jpg.
+    'token'    => $rights['token'],
+    'forget'   => $rights['name'] !== null,
+];
 
 /** Échappement HTML des valeurs de config injectées dans la page. */
 $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -104,7 +141,10 @@ header("Content-Security-Policy: default-src 'none'; img-src 'self'; "
     . "frame-ancestors 'self'");
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: strict-origin-when-cross-origin');
+if (ACCESS_MODE !== 'token') {
+    // En mode token, access_headers() a posé `no-referrer`.
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+}
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -399,9 +439,27 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
     flex: none;
   }
 
-  /* Sélection du mode affiché */
-  body[data-mode="live"] .only-timelapse { display: none; }
-  body[data-mode="timelapse"] .only-live { display: none; }
+  /* Sélection du mode affiché. Le lecteur sert au timelapse et à
+     l'historique ; le sélecteur de plage, à l'historique seul. */
+  body[data-mode="live"] .only-player { display: none; }
+  body:not([data-mode="live"]) .only-live { display: none; }
+  body:not([data-mode="history"]) .only-history { display: none; }
+
+  /* --- Sélecteur de l'historique --- */
+  .range { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+  .range label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: var(--texte-faible); }
+  .range input {
+    font: inherit; font-size: .95rem; color: var(--texte);
+    background: var(--surface); border: 1px solid var(--bordure);
+    border-radius: 8px; padding: .4rem .5rem; min-height: 2.4rem;
+  }
+  .range .note { flex: 1 1 100%; font-size: .8rem; color: var(--texte-faible); }
+
+  /* --- Outils (masque, éditeur, oubli du lien) --- */
+  .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+  .tools .btn { font-size: .85rem; padding: .45rem .8rem; }
+  .tools .btn.on { background: var(--bleu-voile); }
+  .api .api-warn { display: block; margin-top: .35rem; font-size: .8rem; }
 
   /* --- Contrôles timelapse --- */
   .controls {
@@ -522,6 +580,7 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
     }
     .tab { flex: 1; min-height: 44px; }
 
+    .tools { padding: 0 1rem; }
     .viewer, .controls, .warn, .api {
       border-radius: 0;
       border-left: none;
@@ -588,6 +647,9 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   <div class="tabs" role="tablist">
     <button class="tab active" id="tab-live" role="tab"><span class="tabdot" aria-hidden="true"></span>Live</button>
     <button class="tab" id="tab-timelapse" role="tab"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Timelapse (<?= $h($windowLabel) ?>)</button>
+<?php if ($ui['history']): ?>
+    <button class="tab" id="tab-history" role="tab"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></svg>Historique</button>
+<?php endif; ?>
   </div>
 
   <div class="viewer">
@@ -599,7 +661,7 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
       <span class="dot only-live" id="livedot" title="Mise à jour automatique"></span>
       <span class="stamp" id="stamp">—</span>
       <span class="only-live" id="ago"></span>
-      <span class="only-timelapse pos" id="pos"></span>
+      <span class="only-player pos" id="pos"></span>
     </div>
   </div>
 
@@ -615,8 +677,21 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
     <a class="btn accent" id="download" href="latest.php" download><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Télécharger<span class="long">&nbsp;l'image</span></a>
   </div>
 
-  <!-- Contrôles mode Timelapse -->
-  <div class="controls only-timelapse">
+<?php if ($ui['history']): ?>
+  <!-- Sélecteur mode Historique : un jour, une plage horaire -->
+  <div class="controls only-history">
+    <form class="range" id="hist-form">
+      <label>Jour<input type="date" id="hist-date" required></label>
+      <label>De<input type="time" id="hist-from" value="00:00" required></label>
+      <label>À<input type="time" id="hist-to" value="23:59" required></label>
+      <button class="btn" type="submit">Afficher</button>
+      <span class="note" id="hist-note"></span>
+    </form>
+  </div>
+<?php endif; ?>
+
+  <!-- Contrôles du lecteur (Timelapse et Historique) -->
+  <div class="controls only-player">
     <div class="row transport">
       <button class="ctrl" id="tl-prev" title="Image précédente" aria-label="Image précédente"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM18 6v12l-9-6z"/></svg></button>
       <button class="ctrl play" id="tl-play" title="Lecture / Pause" aria-label="Lecture / Pause">
@@ -637,6 +712,7 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
       </span>
       <button class="speed" id="tl-loop" title="À la fin : rejouer en boucle au lieu de revenir au direct"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Boucle</button>
       <span class="spacer"></span>
+      <a class="btn secondary" id="tl-download" href="#" download title="Télécharger l'image affichée"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Image</a>
       <button class="btn secondary" id="tl-live"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Revenir au direct</button>
     </div>
   </div>
@@ -644,6 +720,9 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   <div class="api only-live">
     <span class="api-label">URL stable de la dernière image (pour applis)
       <span class="api-status" id="copy-status" aria-live="polite"></span></span>
+<?php if ($ui['token'] !== null): ?>
+    <span class="api-warn">Elle contient votre jeton d'accès : ne la publiez pas (site public, réseau social).</span>
+<?php endif; ?>
     <div class="api-row">
       <code id="apiurl">latest.php</code>
       <button id="copy" type="button" title="Copier l'URL" aria-label="Copier l'URL">
@@ -652,6 +731,20 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
       </button>
     </div>
   </div>
+
+<?php if ($ui['original'] || $ui['admin'] || $ui['forget']): ?>
+  <div class="tools">
+<?php if ($ui['original']): ?>
+    <button class="btn secondary" id="mask-toggle" type="button" aria-pressed="false"></button>
+<?php endif; ?>
+<?php if ($ui['admin']): ?>
+    <a class="btn secondary" href="mask.php">Éditeur de masque</a>
+<?php endif; ?>
+<?php if ($ui['forget']): ?>
+    <a class="btn secondary" href="?oublier=1" title="Efface l'accès mémorisé sur cet appareil">Oublier ce lien</a>
+<?php endif; ?>
+  </div>
+<?php endif; ?>
 </main>
 
 <footer><?= $h(SITE_FOOTER) ?></footer>
@@ -666,6 +759,21 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   const BASE_FPS      = <?= json_encode(BASE_FPS) ?>;       // images/s à ×1 (×2/×4/×8 multiplient)
   const WARN_STALE_S  = <?= json_encode(WARN_STALE_S) ?>;     // seuil d'alerte image périmée
   const WINDOW_LABEL  = <?= json_encode($windowLabel) ?>; // libellé de la fenêtre timelapse
+  const SITE_TZ       = <?= json_encode(SITE_TIMEZONE) ?>;   // fuseau des plages de l'historique
+  // Droits du jeton (affichage seulement : chaque endpoint revérifie).
+  // JSON_HEX_* : rien dans ces valeurs ne peut fermer le <script>.
+  const UI = <?= json_encode($ui, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+  // Le jeton a été déposé en cookie : on le retire de la barre d'adresse (et
+  // de l'historique du navigateur), pour qu'il ne finisse ni dans une capture
+  // d'écran ni dans un lien recopié.
+  {
+    const u = new URL(location.href);
+    if (u.searchParams.has('t')) {
+      u.searchParams.delete('t');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    }
+  }
 
   const body   = document.body;
   const photo  = document.getElementById('photo');
@@ -677,7 +785,11 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   // URL « jolie » affichée aux applis tierces : latest.jpg, réécrite vers
   // latest.php par .htaccess en prod (Apache). En interne la page appelle
   // toujours latest.php, qui marche partout — y compris en dev sans Apache.
-  const absLatest = new URL('latest.jpg', location.href).href;
+  const absLatestUrl = new URL('latest.jpg', location.href);
+  absLatestUrl.search = '';
+  absLatestUrl.hash = '';
+  if (UI.token) absLatestUrl.searchParams.set('t', UI.token);
+  const absLatest = absLatestUrl.href;
   apiurl.textContent = absLatest;
 
   let lastTs = null;          // epoch de la dernière image connue
@@ -707,6 +819,35 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   let speed = 2;              // défaut ×2 ; valeur stockée validée contre SPEEDS
   let loop = false;           // fin de séquence : boucle (true) ou retour Live
   let playTimer = null;
+  let emptyLabel = 'Aucune image sur les dernières ' + WINDOW_LABEL;
+
+  // --- Masque : original ou version masquée (jetons unmasked/admin) ---
+  // Par défaut l'original ; le choix est mémorisé sur l'appareil. `o` est
+  // toujours explicite dans l'URL, pour qu'une même URL ne désigne jamais
+  // deux contenus différents dans le cache du navigateur.
+  let showMasked = UI.original && loadPref('view-masked') === '1';
+  const oParam = () => UI.original ? (showMasked ? '&o=0' : '&o=1') : '';
+  const latestSrc = () => 'latest.php?_=' + Date.now() + oParam();
+  const frameSrc = (im) => im.url + oParam();
+  const fileName = (ts) => {
+    const p = tzParts(ts);
+    return 'webcam_' + p.date.replaceAll('-', '') + '_' + p.hms.replaceAll(':', '')
+      + (UI.original && !showMasked ? '' : '_masque') + '.jpg';
+  };
+
+  // Date et heure d'un epoch dans le fuseau du site (celui du serveur), pas
+  // celui du navigateur : les plages de l'historique s'expriment dans ce
+  // fuseau.
+  const tzFmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: SITE_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  function tzParts(ts) {
+    const o = {};
+    for (const p of tzFmt.formatToParts(new Date(ts * 1000))) o[p.type] = p.value;
+    return { date: `${o.year}-${o.month}-${o.day}`, hm: `${o.hour}:${o.minute}`,
+             hms: `${o.hour}:${o.minute}:${o.second}` };
+  }
 
   function fmt(ts) {
     return new Date(ts * 1000).toLocaleString('fr-FR', {
@@ -717,10 +858,15 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   const mode = () => body.dataset.mode;
 
   // ---- Récupération de la liste (partagée live + timelapse) ----
-  async function fetchList() {
+  let days = [];              // jours disponibles (droit history)
+  let lastData = null;        // dernière réponse JSON (pour l'historique)
+  async function fetchList(query = '') {
     try {
-      const r = await fetch('images.php', { cache: 'no-store' });
+      const r = await fetch('images.php' + query, { cache: 'no-store' });
       const data = await r.json();
+      if (!r.ok) throw new Error(data.error || String(r.status));
+      lastData = data;
+      if (Array.isArray(data.days)) days = data.days;
       images = data.images || [];
       if (typeof data.now === 'number') {
         serverSkew = data.now - Math.floor(Date.now() / 1000);
@@ -751,10 +897,16 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   }
 
   // =================== MODE LIVE ===================
+  const dlLive = document.getElementById('download');
+  const dlFrame = document.getElementById('tl-download');
   async function refreshLive() {
-    photo.src = 'latest.php?t=' + Date.now();
+    photo.src = latestSrc();
     await fetchList();
-    if (lastTs !== null) stamp.textContent = fmt(lastTs);
+    if (lastTs !== null) {
+      stamp.textContent = fmt(lastTs);
+      dlLive.download = fileName(lastTs);
+    }
+    dlLive.href = latestSrc();
   }
 
   function tickAgo() {
@@ -767,14 +919,18 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   // =================== MODE TIMELAPSE ===================
   function showFrame(i) {
     if (!images.length) {
-      stamp.textContent = 'Aucune image sur les dernières ' + WINDOW_LABEL;
+      stamp.textContent = emptyLabel;
+      dlFrame.hidden = true;
       document.getElementById('pos').textContent = '';
       document.getElementById('tl-counter').textContent = '0 / 0';
       return;
     }
     idx = Math.max(0, Math.min(i, images.length - 1));
     const im = images[idx];
-    photo.src = im.url;
+    photo.src = frameSrc(im);
+    dlFrame.hidden = false;
+    dlFrame.href = frameSrc(im);
+    dlFrame.download = fileName(im.ts);
     stamp.textContent = fmt(im.ts);
     document.getElementById('pos').textContent = `image ${idx + 1}/${images.length}`;
     document.getElementById('tl-counter').textContent = `${idx + 1} / ${images.length}`;
@@ -795,12 +951,13 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
     }
   }
 
-  // Avance auto ; à la fin → boucle si activée, sinon bascule en mode Live.
+  // Avance auto ; à la fin → boucle si activée, sinon bascule en mode Live
+  // (en historique : simple arrêt, la plage choisie reste à l'écran).
   function stepAuto() {
     if (idx >= images.length - 1) {
       if (loop && images.length > 1) { showFrame(0); return; }
       setPlaying(false);
-      enterLive();
+      if (mode() !== 'history') enterLive();
       return;
     }
     showFrame(idx + 1);
@@ -821,21 +978,100 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   }
 
   // ---- Bascule de mode ----
-  async function enterLive() {
+  function setMode(m) {
     setPlaying(false);
-    body.dataset.mode = 'live';
-    document.getElementById('tab-live').classList.add('active');
-    document.getElementById('tab-timelapse').classList.remove('active');
+    body.dataset.mode = m;
+    for (const [id, on] of [['tab-live', m === 'live'], ['tab-timelapse', m === 'timelapse'],
+                            ['tab-history', m === 'history']]) {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('active', on);
+    }
+  }
+
+  async function enterLive() {
+    setMode('live');
     await refreshLive();
   }
 
   async function enterTimelapse() {
-    body.dataset.mode = 'timelapse';
-    document.getElementById('tab-timelapse').classList.add('active');
-    document.getElementById('tab-live').classList.remove('active');
+    setMode('timelapse');
+    emptyLabel = 'Aucune image sur les dernières ' + WINDOW_LABEL;
     const ok = await fetchList();
     showFrame(0);
     if (ok && images.length > 1) setPlaying(true);
+  }
+
+  // =================== MODE HISTORIQUE ===================
+  const histDate = document.getElementById('hist-date');
+  const histFrom = document.getElementById('hist-from');
+  const histTo   = document.getElementById('hist-to');
+  const histNote = document.getElementById('hist-note');
+
+  async function enterHistory() {
+    setMode('history');
+    images = [];
+    showFrame(0);
+    // Premier passage : bornes du sélecteur et plage par défaut — la dernière
+    // heure de la dernière image connue.
+    if (!histDate.value) {
+      await fetchList();
+      if (days.length) {
+        histDate.min = days[0];
+        histDate.max = days[days.length - 1];
+      }
+      if (lastTs !== null) {
+        const end = tzParts(lastTs);
+        const start = tzParts(lastTs - 3600);
+        histDate.value = end.date;
+        histFrom.value = start.date === end.date ? start.hm : '00:00';
+        histTo.value = end.hm;
+      }
+    }
+    if (histDate.value) await loadHistory();
+  }
+
+  async function loadHistory() {
+    const q = new URLSearchParams({ date: histDate.value, from: histFrom.value, to: histTo.value });
+    histNote.textContent = 'Chargement…';
+    const ok = await fetchList('?' + q.toString());
+    if (!ok) {
+      images = [];
+      histNote.textContent = 'Plage invalide (la fin doit suivre le début).';
+    } else if (lastData && lastData.sampled) {
+      histNote.textContent = `${images.length} images réparties sur les ${lastData.sampled} de la plage.`;
+    } else {
+      histNote.textContent = images.length ? `${images.length} images.` : '';
+    }
+    emptyLabel = 'Aucune image sur cette plage';
+    showFrame(0);
+    if (images.length > 1) setPlaying(true);
+  }
+
+  if (UI.history) {
+    document.getElementById('tab-history').addEventListener('click', enterHistory);
+    document.getElementById('hist-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      setPlaying(false);
+      loadHistory();
+    });
+  }
+
+  // =================== MASQUE / ORIGINAL ===================
+  const maskBtn = document.getElementById('mask-toggle');
+  function renderMaskBtn() {
+    if (!maskBtn) return;
+    maskBtn.textContent = showMasked ? 'Vue adhérents (masquée)' : 'Vue originale (sans masque)';
+    maskBtn.setAttribute('aria-pressed', String(showMasked));
+    maskBtn.classList.toggle('on', showMasked);
+  }
+  if (maskBtn) {
+    maskBtn.addEventListener('click', () => {
+      showMasked = !showMasked;
+      savePref('view-masked', showMasked ? '1' : '0');
+      renderMaskBtn();
+      if (mode() === 'live') refreshLive(); else showFrame(idx);
+    });
+    renderMaskBtn();
   }
 
   // Rattrapage timelapse : recharge la liste périodiquement. Si on est à la
@@ -902,9 +1138,12 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
   setSpeed(speed);
   setLoop(loadPref('tl-loop') === '1');
 
-  // Deep-link optionnel : ?mode=timelapse ouvre directement le timelapse.
-  if (new URLSearchParams(location.search).get('mode') === 'timelapse') {
+  // Deep-link optionnel : ?mode=timelapse (ou history) ouvre directement ce mode.
+  const startMode = new URLSearchParams(location.search).get('mode');
+  if (startMode === 'timelapse') {
     enterTimelapse();
+  } else if (startMode === 'history' && UI.history) {
+    enterHistory();
   } else {
     refreshLive();
   }
