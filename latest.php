@@ -4,6 +4,9 @@
  *
  * URL stable pour applis tierces : renvoie toujours la dernière image JPEG.
  * Exposable en latest.jpg via réécriture Apache.
+ *
+ * Mêmes règles qu'image.php : accès par jeton (`?t=` ou cookie), masque sauf
+ * droit `unmasked`/`admin` (`o=0|1` pour choisir), échec fermé.
  * Voir doc/TECHNIQUE.md §3.
  *
  * Copyright (C) 2026 Stephanfo
@@ -17,9 +20,12 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
+$rights = access_require();
+
 // --- CORS : même liste blanche que images.php. Inutile pour une balise <img>
 //     (jamais soumise au CORS), indispensable dès qu'une appli tierce lit
-//     l'image par fetch()/XHR — typiquement pour la retraiter avant affichage.
+//     l'image par fetch()/XHR. En mode token, le jeton doit être dans l'URL :
+//     le CORS n'ouvre rien à lui seul (pas de credentials intersites).
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 if ($origin !== '' && in_array($origin, CORS_ALLOWED_ORIGINS, true)) {
     header("Access-Control-Allow-Origin: $origin");
@@ -47,17 +53,25 @@ if ($root === false || $real === false
     exit;
 }
 
+$original = access_wants_original($rights);
+
+// Version masquée : la dernière image peut être un upload FTP en cours
+// (fichier tronqué), que le masque refuse — échec fermé. Plutôt qu'un 503
+// toutes les 30 s dans la vue Live, on se rabat sur les précédentes du même
+// jour. Jamais sur l'original.
+$masked = null;
+if (!$original) {
+    $candidates = array_reverse(list_day_dir(dirname($img['path'])));
+    foreach (array_slice($candidates, 0, 3) as $cand) {
+        $masked = masked_image($cand);
+        if ($masked !== null) {
+            $img = $cand;
+            break;
+        }
+    }
+}
+
 // Anti-cache : l'image courante doit toujours être fraîche.
-header('Content-Type: image/jpeg');
-header('X-Content-Type-Options: nosniff');
-header('Content-Length: ' . (string)filesize($real));
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: 0');
-// Nom horodaté proposé si téléchargement direct. CAM_PREFIX est interpolé
-// sans échappement : ce qui rend sûr cet en-tête est la validation de config
-// (CONFIG_SPEC, règle 'prefix'), qui exclut guillemet, point-virgule et CR/LF.
-header('Content-Disposition: inline; filename="'
-    . CAM_PREFIX . '_' . date('Ymd_His', $img['ts']) . '.jpg"');
-
-readfile($real);
+serve_image($img, $original, 'no-store, no-cache, must-revalidate, max-age=0', $masked);

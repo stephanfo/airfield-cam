@@ -24,11 +24,11 @@ ServerSignature Off
     Require all denied
 </FilesMatch>
 
-# ...sauf les trois points d'entrée. Un nouveau point d'entrée PHP doit être
+# ...sauf les points d'entrée. Un nouveau point d'entrée PHP doit être
 # ajouté ici, sinon 403 en prod.
-# NE PAS y ajouter config.php ni lib.php : ce ne sont pas des points d'entrée,
-# et config.php contient la configuration de l'instance.
-<FilesMatch "^(index|latest|images)\.php$">
+# NE PAS y ajouter config.php ni lib*.php : ce ne sont pas des points d'entrée,
+# et config.php contient la configuration de l'instance (dont les jetons).
+<FilesMatch "^(index|latest|images|image|mask)\.php$">
     Require all granted
 </FilesMatch>
 
@@ -73,6 +73,10 @@ RewriteRule ^\.git - [F,L]
 # doc/DEPLOIEMENT.md §2.
 RewriteRule ^_?site/ - [F,L]
 
+# Cache des images masquées : jamais servi directement. Seul image.php sait
+# vérifier un jeton ; servir cache/ en statique rouvrirait toute l'archive.
+RewriteRule ^cache(/|$) - [F,L]
+
 # Ancienne adresse de la page : <base>snap/ (favoris, liens partagés). Redirigée
 # vers la page plutôt que refusée — l'ErrorDocument 403 servirait sinon la page
 # sous l'URL snap/, où ses chemins relatifs (snap/AAAA/...) ne résolvent plus.
@@ -82,17 +86,12 @@ RewriteRule ^_?site/ - [F,L]
 RewriteCond %{REQUEST_URI} ^(.*/)snap/?$
 RewriteRule ^snap/?$ %1 [R=301,L]
 
-# Zone d'écriture de la caméra : liste blanche du contrat de nommage. Seul un
-# chemin AAAA/MM/JJ/<prefixe>_<canal>_<horodatage>.jpg est servi ; tout le
-# reste est refusé, quelle que soit l'extension.
-#
-# La condition porte sur le nom COMPLET et pas seulement sur le suffixe .jpg.
-# Un simple `!\.jpg$` laisserait passer `evil.php.jpg` : sur un serveur
-# configuré en `AddHandler application/x-httpd-php .php` — courant en
-# mutualisé — Apache mappe sur PHP dès qu'une extension .php apparaît, pas
-# seulement la dernière. Le fichier serait alors exécuté, et la règle [F]
-# générique plus bas ne l'attrape pas (elle est ancrée en fin de nom).
-RewriteCond %{REQUEST_URI} !^.*/snap/\d{4}/\d{2}/\d{2}/[A-Za-z0-9_-]+_\d+_\d{14}\.jpg$ [NC]
+# Zone d'écriture de la caméra : RIEN n'y est servi directement, pas même les
+# images conformes. Les noms sont horodatés, donc devinables, et Apache ne sait
+# ni vérifier un jeton ni appliquer le masque de confidentialité : toute image
+# passe par image.php (ou latest.php). Refuser tout le dossier règle aussi,
+# par construction, les fichiers hostiles qu'un compte FTP compromis y
+# déposerait (index.php, evil.php.jpg, .phtml…).
 RewriteRule ^snap/. - [F,L]
 
 # URL stable pour applis tierces : latest.jpg → latest.php.
@@ -100,7 +99,7 @@ RewriteRule ^latest\.jpg$ latest.php [L]
 
 # Passthrough des points d'entrée légitimes. DOIT rester avant la règle [F]
 # générique ci-dessous, sinon l'app entière renvoie 403.
-RewriteRule ^(index|latest|images)\.php$ - [L]
+RewriteRule ^(index|latest|images|image|mask)\.php$ - [L]
 RewriteRule ^$ - [L]
 
 # Filet de sécurité : tout autre PHP refusé, PATH_INFO inclus. Indispensable
@@ -121,24 +120,22 @@ ErrorDocument 404 /webcam/
 # d'autorisation n'en dépend (vérifié : les 403 sont identiques avec et sans
 # le module). Une dégradation vaut mieux qu'un 500 sur tout le site.
 <IfModule mod_headers.c>
-Header set Cache-Control "max-age=0, no-cache, no-store, must-revalidate"
+# Anti-cache par défaut, SANS écraser celui qu'un script PHP a posé
+# (`setifempty`) : image.php donne aux snapshots un cache long, que `set`
+# remplacerait par no-store — chaque image du timelapse serait retéléchargée
+# à chaque lecture.
+Header setifempty Cache-Control "max-age=0, no-cache, no-store, must-revalidate"
 Header set Pragma "no-cache"
 Header set Expires "Thu, 09 Jun 1983 01:00:00 GMT"
 Header unset X-Powered-By
 
-# Snapshots : noms horodatés, donc immuables → cache long. Le motif est
-# volontairement générique (tout <préfixe>_<canal>_<timestamp>.jpg) pour
-# rester valable quel que soit CAM_PREFIX : Apache ne lit pas la config PHP.
-# L'underscore fait partie des caractères admis dans un préfixe — le retirer
-# du motif ferait perdre le cache long aux instances qui en utilisent un.
-# Ne concerne que la mise en cache — ce qui est *servi* sous snap/ est
-# décidé par la règle rewrite plus haut.
-<FilesMatch "(?i)^[a-z0-9_-]+_\d+_\d{14}\.jpg$">
-    Header set Cache-Control "public, max-age=86400, immutable"
+<FilesMatch "^image\.php$">
     Header unset Pragma
     Header unset Expires
 </FilesMatch>
 
+# Les snapshots ne sont plus servis par Apache : leur cache (long, `private`
+# dès qu'un jeton est en jeu) est posé par image.php.
 <FilesMatch "^(logo\.png|favicon\.png|apple-touch-icon\.png|og-image\.jpg)$">
     Header set Cache-Control "public, max-age=604800"
     Header unset Pragma

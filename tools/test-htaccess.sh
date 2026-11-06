@@ -60,7 +60,7 @@ trap '"$HTTPD" -f "$TMP/httpd.conf" -k stop >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 APP="$TMP/htdocs${BASE%/}"
 mkdir -p "$APP" "$TMP/logs"
 cp "$HTACCESS" "$APP/.htaccess"
-for f in index.php latest.php images.php lib.php config.example.php; do
+for f in index.php latest.php images.php image.php mask.php lib.php lib_access.php lib_mask.php config.example.php; do
     [ -f "$PROJET/$f" ] && cp "$PROJET/$f" "$APP/"
 done
 echo "config d'instance" > "$APP/config.php"
@@ -82,6 +82,11 @@ for hostile in index.php shell.php evil.php.jpg x.pHtMl notes.txt; do
     echo hostile > "$SNAP/$hostile"
 done
 echo hostile > "$APP/snap/shell.php"
+
+# Cache des images masquées : jamais servi en direct (il contient toute
+# l'archive, que seul image.php sait filtrer par jeton).
+mkdir -p "$APP/cache/0123456789ab/2026/06/11"
+echo jpeg > "$APP/cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg"
 
 cat > "$TMP/httpd.conf.in" <<CONF
 ServerName 127.0.0.1
@@ -150,13 +155,19 @@ attentes_nominales() {
     verifier ''                                       200 'la page'
     verifier 'index.php'                              200 "point d'entrée index.php"
     verifier 'images.php'                             200 "point d'entrée images.php"
+    verifier 'image.php'                              200 "point d'entrée image.php"
+    verifier 'mask.php'                               200 "point d'entrée mask.php"
     verifier 'latest.jpg'                             200 'latest.jpg (réécriture)'
     verifier 'lib.php'                                403 'lib.php non servi'
+    verifier 'lib_access.php'                         403 'lib_access.php non servi'
+    verifier 'lib_mask.php'                           403 'lib_mask.php non servi'
     verifier 'config.php'                             403 'config.php non servi'
     verifier '.htaccess'                              403 '.htaccess non servi'
     verifier 'site/index.html'                        403 'site/ : sources du site de doc'
     verifier '_site/index.html'                       403 '_site/ : site assemblé'
-    verifier 'snap/2026/06/11/cam_01_20260611193004.jpg' 200 'image conforme au contrat'
+    verifier 'snap/2026/06/11/cam_01_20260611193004.jpg' 403 'snap/ : image conforme, servie seulement par image.php'
+    verifier 'cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg' 403 'cache/ : image masquée en cache'
+    verifier 'cache/'                                 403 'cache/ : listing'
     verifier 'snap/2026/06/11/index.php'              403 'snap/ : index.php déposé par FTP'
     verifier 'snap/2026/06/11/shell.php'              403 'snap/ : shell.php'
     verifier 'snap/2026/06/11/evil.php.jpg'           403 'snap/ : double extension'
@@ -176,11 +187,6 @@ echo
 echo "[1/3] mod_rewrite + mod_headers — configuration nominale"
 demarrer on on
 attentes_nominales
-cache="$(curl -sI "http://127.0.0.1:$PORT${BASE}snap/2026/06/11/cam_01_20260611193004.jpg" | tr -d '\r' | awk -F': ' 'tolower($1)=="cache-control"{print $2}')"
-case "$cache" in
-    *immutable*) printf '  ok         cache long sur les snapshots (%s)\n' "$cache";;
-    *)           printf '  ECHEC      cache long attendu sur les snapshots, reçu : %s\n' "${cache:-aucun}"; echec=1;;
-esac
 arreter
 
 echo
