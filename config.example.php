@@ -99,6 +99,88 @@ const THEME_ACCENT = '#AECD47';
  * ex. 'https://exemple.fr', 'http://localhost:9200'.
  */
 const CORS_ALLOWED_ORIGINS = [];
+// En mode 'token', un consommateur tiers doit aussi passer `?t=<jeton>` : le
+// CORS n'ouvre rien à lui seul. Et une page publique qui l'embarque publie le
+// jeton.
+
+// --- Accès ---------------------------------------------------------------
+
+/**
+ * Mode d'accès — OBLIGATOIRE, sans valeur implicite : un `config.php` qui ne
+ * le déclare pas refuse de démarrer. C'est voulu : ouvrir la webcam au public
+ * doit être une décision écrite, jamais l'effet d'un oubli à la mise à jour.
+ *
+ *   'public' — tout le monde voit la page, masquée (PRIVACY_MASK), sur la
+ *              fenêtre timelapse. Les jetons restent utilisables pour aller
+ *              au-delà (historique, original, éditeur). À réserver au cas où
+ *              toutes les personnes filmées ont consenti à la diffusion.
+ *   'token'  — sans jeton valide, toutes les URLs répondent 404 : rien ne
+ *              révèle qu'une webcam existe à cette adresse.
+ *
+ * Le défaut de ce fichier est 'token' sans aucun jeton : une instance non
+ * configurée est fermée.
+ */
+const ACCESS_MODE = 'token';
+
+/**
+ * Jetons d'accès, nommés. Le lien à partager est `<URL de l'app>?t=<jeton>` :
+ * à la première visite, le jeton est déposé dans un cookie (1 an) et retiré de
+ * la barre d'adresse. `latest.jpg?t=<jeton>` fonctionne sans cookie.
+ *
+ * Trois droits indépendants par jeton :
+ *   history  — tout ce que la rétention conserve (RETENTION_SECONDS), jour
+ *              par jour, au lieu de la seule fenêtre timelapse ;
+ *   unmasked — l'image originale, sans le masque de confidentialité ;
+ *   admin    — l'éditeur de masque (mask.php). Il montre forcément l'image
+ *              originale : ce droit donne donc aussi accès à l'original.
+ *
+ * Nom : lettres, chiffres, tiret, underscore. Jeton : au moins 16 caractères
+ * parmi les mêmes. Générer un jeton :
+ *
+ *     php -r 'echo bin2hex(random_bytes(16)), "\n";'
+ *
+ * Révoquer = retirer la ligne : les cookies qui portent ce jeton cessent
+ * aussitôt de fonctionner. Ne jamais publier un lien à jeton (site public,
+ * balise <img> d'une page publique) : il donne l'accès à quiconque le lit.
+ *
+ * Exemple :
+ *     const ACCESS_TOKENS = [
+ *         'adherents' => ['token' => '…', 'history' => false, 'unmasked' => false, 'admin' => false],
+ *         'bureau'    => ['token' => '…', 'history' => true,  'unmasked' => true,  'admin' => true],
+ *     ];
+ */
+const ACCESS_TOKENS = [];
+
+// --- Masque de confidentialité --------------------------------------------
+
+/**
+ * Zones masquées sur toute image servie sans le droit `unmasked`. Chaque zone
+ * est un polygone (3 points au moins), coordonnées en POURCENTAGE de la
+ * largeur et de la hauteur (0–100) : le masque survit à un changement de
+ * résolution de la caméra.
+ *
+ *   'opaque' — zone remplie d'un aplat sombre ; rien ne subsiste.
+ *   'blur'   — zone fortement floutée ; on devine le décor, pas les personnes.
+ *
+ * Le plus simple pour les définir : l'éditeur visuel `mask.php` (jeton
+ * `admin`), qui génère ce bloc à coller ici.
+ *
+ * Le masque est appliqué côté serveur, une fois par image, puis mis en cache
+ * dans `cache/` (à côté de l'app, inscriptible par PHP). Il exige l'extension
+ * GD avec le support JPEG : sans elle, l'app refuse de démarrer plutôt que de
+ * servir des images non masquées. Modifier le masque invalide le cache tout
+ * seul.
+ *
+ * Après un déplacement de la caméra, purger `snap/` et `cache/` : les images
+ * de l'ancien cadrage ne correspondent pas au nouveau masque.
+ *
+ * Exemple :
+ *     const PRIVACY_MASK = [
+ *         ['type' => 'opaque', 'points' => [[0, 60], [25, 60], [25, 100], [0, 100]]],
+ *         ['type' => 'blur',   'points' => [[70, 40], [90, 40], [90, 70], [70, 70]]],
+ *     ];
+ */
+const PRIVACY_MASK = [];
 
 // --- Fenêtre et rétention -------------------------------------------------
 
@@ -115,18 +197,24 @@ const CORS_ALLOWED_ORIGINS = [];
  *
  * Il n'y a pas de cron : le ménage se fait à la volée dans `images.php`,
  * throttlé à un passage par minute.
+ *
+ * RETENTION_SECONDS est aussi la profondeur d'historique des jetons `history`.
+ * Égale par défaut à la fenêtre : rien ne laisse deviner que l'option existe
+ * tant qu'on ne l'allonge pas.
  */
 const WINDOW_SECONDS    = 3600; // fenêtre rejouable en timelapse : 1 h
 const RETENTION_SECONDS = 3600; // au-delà, les images sont supprimées
 
 /**
- * Borne anti-abus sur le nombre d'images renvoyées par `images.php`
- * (endpoint public, contenu de snap/ alimenté par FTP) : la réponse reste
- * bornée même si le cleanup échoue ou si le dossier est rempli.
+ * Borne sur le nombre d'images renvoyées par `images.php` (contenu de snap/
+ * alimenté par FTP) : la réponse reste bornée même si le cleanup échoue ou si
+ * le dossier est rempli.
  *
  * En régime normal une caméra à 30 s produit ~120 images/h, soit 5 h de
  * marge. Au-delà, c'est cette borne — et non la rétention — qui tronque la
- * fenêtre : l'augmenter si WINDOW_SECONDS dépasse ~5 h.
+ * fenêtre timelapse : l'augmenter si WINDOW_SECONDS dépasse ~5 h. Dans
+ * l'historique (jetons `history`), une plage plus longue est échantillonnée
+ * régulièrement à MAX_IMAGES images au lieu d'être tronquée.
  */
 const MAX_IMAGES = 600;
 

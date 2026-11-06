@@ -4,6 +4,9 @@
 /snap/*
 !/snap/.gitkeep
 
+# Images masquées générées à la volée (voir lib_mask.php) : données, pas code.
+/cache/
+
 # Configuration locale de l'instance (copie de config.example.php).
 /config.php
 

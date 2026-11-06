@@ -57,6 +57,13 @@ if (is_file(__DIR__ . '/config.php')) {
  *   'timezone' — vérifié contre la base IANA plutôt qu'en testant le retour
  *   de `date_default_timezone_set`, pour nommer la constante fautive.
  *
+ *   'access-mode' — pas de valeur implicite : ouvrir la webcam au public
+ *   doit être écrit, jamais l'effet d'une constante oubliée à la mise à jour.
+ *
+ *   'tokens' / 'mask' — une forme fausse ouvrirait l'accès ou laisserait
+ *   passer une image non masquée : on refuse de démarrer. Le message ne cite
+ *   jamais un jeton (il s'affiche sur des endpoints publics).
+ *
  * Voir doc/DEPLOIEMENT.md §5.
  */
 const CONFIG_SPEC = [
@@ -73,6 +80,9 @@ const CONFIG_SPEC = [
     'THEME_COLOR'          => 'color',
     'THEME_ACCENT'         => 'color',
     'CORS_ALLOWED_ORIGINS' => 'origins',
+    'ACCESS_MODE'          => 'access-mode',
+    'ACCESS_TOKENS'        => 'tokens',
+    'PRIVACY_MASK'         => 'mask',
     'WINDOW_SECONDS'       => 'positive-int',
     'RETENTION_SECONDS'    => 'positive-int',
     'MAX_IMAGES'           => 'positive-int',
@@ -97,7 +107,73 @@ const CONFIG_EXPECTED = [
     'color'        => "couleur hexadécimale attendue (ex. '#045BCB')",
     'origins'      => 'tableau de chaînes attendu',
     'positive-int' => 'entier strictement positif attendu',
+    'access-mode'  => "'public' ou 'token' attendu",
+    'tokens'       => "tableau nom => ['token' => ≥ 16 caractères [A-Za-z0-9_-], "
+        . "'history' => bool, 'unmasked' => bool, 'admin' => bool] attendu, "
+        . 'noms [A-Za-z0-9_-], jetons tous différents',
+    'mask'         => "liste de zones ['type' => 'opaque'|'blur', 'points' => "
+        . 'au moins 3 [x, y] entre 0 et 100] attendue',
 ];
+
+/** Forme d'un jeton (et d'un nom de jeton) : sûr en URL, en cookie et en log. */
+const TOKEN_RE = '/^[A-Za-z0-9_-]{16,128}$/';
+const TOKEN_NAME_RE = '/^[A-Za-z0-9_-]{1,64}$/';
+
+/** Validation de ACCESS_TOKENS (voir CONFIG_SPEC, règle 'tokens'). */
+function config_tokens_ok(mixed $v): bool
+{
+    if (!is_array($v)) {
+        return false;
+    }
+    $seen = [];
+    foreach ($v as $name => $def) {
+        if (!is_string($name) || preg_match(TOKEN_NAME_RE, $name) !== 1 || !is_array($def)) {
+            return false;
+        }
+        // Exactement ces quatre clés : une faute de frappe (« unmask ») ne doit
+        // pas passer pour un droit refusé — ni l'inverse.
+        if (count($def) !== 4) {
+            return false;
+        }
+        foreach (['history', 'unmasked', 'admin'] as $k) {
+            if (!array_key_exists($k, $def) || !is_bool($def[$k])) {
+                return false;
+            }
+        }
+        $t = $def['token'] ?? null;
+        if (!is_string($t) || preg_match(TOKEN_RE, $t) !== 1 || isset($seen[$t])) {
+            return false;
+        }
+        $seen[$t] = true;
+    }
+    return true;
+}
+
+/** Validation de PRIVACY_MASK (voir CONFIG_SPEC, règle 'mask'). */
+function config_mask_ok(mixed $v): bool
+{
+    if (!is_array($v)) {
+        return false;
+    }
+    foreach ($v as $zone) {
+        if (!is_array($zone) || count($zone) !== 2
+            || !in_array($zone['type'] ?? null, ['opaque', 'blur'], true)
+            || !is_array($zone['points'] ?? null) || count($zone['points']) < 3) {
+            return false;
+        }
+        foreach ($zone['points'] as $p) {
+            if (!is_array($p) || count($p) !== 2 || !isset($p[0], $p[1])) {
+                return false;
+            }
+            foreach ([$p[0], $p[1]] as $c) {
+                if (!(is_int($c) || is_float($c)) || $c < 0 || $c > 100) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
 
 $configErrors = [];
 foreach (CONFIG_SPEC as $name => $rule) {
@@ -118,10 +194,19 @@ foreach (CONFIG_SPEC as $name => $rule) {
         'origins'  => is_array($v)
             && count(array_filter($v, 'is_string')) === count($v),
         'positive-int' => is_int($v) && $v > 0,
+        'access-mode'  => $v === 'public' || $v === 'token',
+        'tokens'       => config_tokens_ok($v),
+        'mask'         => config_mask_ok($v),
     };
     if (!$ok) {
         $configErrors[] = "$name : " . CONFIG_EXPECTED[$rule];
     }
+}
+// Masque déclaré mais impossible à appliquer : on refuse de démarrer plutôt
+// que de servir des originaux. Échec fermé, et nommé.
+if (defined('PRIVACY_MASK') && is_array(PRIVACY_MASK) && PRIVACY_MASK !== []
+    && !(function_exists('imagecreatefromjpeg') && function_exists('imagejpeg'))) {
+    $configErrors[] = 'PRIVACY_MASK : extension PHP GD avec support JPEG requise';
 }
 if ($configErrors !== []) {
     http_response_code(500);
@@ -378,15 +463,206 @@ function anchor_ts(?array $last, ?int $now = null): int
 }
 
 /**
- * Chemin web d'une image pour le JSON : snap/AAAA/MM/JJ/xxx.jpg, relatif
- * à la page (index.php vit à côté du dossier snap/).
+ * Chemin d'une image relatif à snap/ : AAAA/MM/JJ/xxx.jpg. C'est la forme
+ * qu'`image.php` accepte dans son paramètre `f`.
  */
-function web_path(string $absPath): string
+function snap_rel(string $absPath): string
 {
     $root = snap_root();
     // Strip du préfixe racine uniquement (pas un str_replace global).
     $rel = str_starts_with($absPath, $root)
         ? substr($absPath, strlen($root))
         : $absPath;
-    return 'snap/' . ltrim($rel, '/');
+    return ltrim($rel, '/');
 }
+
+/**
+ * Résout un chemin relatif reçu d'un client (paramètre `f`) en image de
+ * snap/, ou null. Toute entrée utilisateur passe par ici avant de toucher le
+ * système de fichiers :
+ *
+ *   1. forme stricte AAAA/MM/JJ/<nom> — ni `..`, ni slash en trop ;
+ *   2. nom conforme au contrat caméra, horodatage exploitable ;
+ *   3. dossier cohérent avec l'horodatage du nom (sinon une image hors
+ *      fenêtre se ferait passer pour récente en changeant de dossier) ;
+ *   4. `realpath` sous snap_root() — un lien symbolique ne sort pas.
+ *
+ * @return array{path:string,name:string,ts:int}|null
+ */
+function resolve_snap_rel(string $rel): ?array
+{
+    if (preg_match('~^(\d{4})/(\d{2})/(\d{2})/([^/]+)$~', $rel, $m) !== 1) {
+        return null;
+    }
+    $ts = ts_from_name($m[4]);
+    if ($ts === null || date('Y/m/d', $ts) !== "$m[1]/$m[2]/$m[3]") {
+        return null;
+    }
+    $root = realpath(snap_root());
+    $real = realpath(snap_root() . '/' . $rel);
+    if ($root === false || $real === false || !is_file($real)
+        || !str_starts_with($real, rtrim($root, '/') . '/')) {
+        return null;
+    }
+    // Chemin non résolu, comme ceux de list_day_dir() : snap_rel() et le
+    // cache raisonnent sur snap_root() tel quel (qui peut lui-même passer par
+    // un lien symbolique, /tmp sur macOS par exemple).
+    return ['path' => snap_root() . '/' . $rel, 'name' => $m[4], 'ts' => $ts];
+}
+
+/**
+ * URL d'une image pour le JSON et la page : `image.php?f=…`, relative à la
+ * page (jamais d'URL absolue). Le fichier n'est plus servi directement par
+ * Apache : seul `image.php` sait vérifier un jeton et appliquer le masque.
+ *
+ * `v` porte l'empreinte du masque : les images masquées sont mises en cache
+ * longtemps par le navigateur, et un nouveau masque doit changer l'URL.
+ */
+function image_url(string $absPath): string
+{
+    $q = ['f' => snap_rel($absPath)];
+    if (PRIVACY_MASK !== []) {
+        $q['v'] = mask_version();
+    }
+    return 'image.php?' . http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+}
+
+/**
+ * Jours (AAAA-MM-JJ) qui contiennent au moins un dossier de snapshots, du
+ * plus ancien au plus récent. Sert au sélecteur de l'historique ; le cleanup
+ * supprimant les dossiers vides, un dossier présent a presque toujours des
+ * images.
+ *
+ * @return array<int,string>
+ */
+function list_days(): array
+{
+    $root = snap_root();
+    $out = [];
+    foreach (scan_dirs($root, '/^\d{4}$/') as $y) {
+        foreach (scan_dirs("$root/$y", '/^\d{2}$/') as $m) {
+            foreach (scan_dirs("$root/$y/$m", '/^\d{2}$/') as $d) {
+                if (checkdate((int)$m, (int)$d, (int)$y)) {
+                    $out[] = "$y-$m-$d";
+                }
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * Cleanup paresseux, throttlé à un passage par minute : supprime les images
+ * plus vieilles que la rétention par rapport à l'ancre (voir cleanup_old),
+ * puis les versions masquées devenues inutiles (cleanup_cache).
+ *
+ * Appelé AVANT tout contrôle d'accès (images.php, index.php) : en mode token,
+ * une requête sans jeton répond 404, mais doit quand même faire avancer la
+ * rétention. Sinon une webcam que personne ne consulte garderait ses images
+ * indéfiniment — précisément ce que la rétention doit empêcher. Le throttle
+ * borne ce qu'un anonyme peut déclencher.
+ *
+ * Le nom du verrou inclut un hash du chemin d'installation : sur hébergement
+ * mutualisé, sys_get_temp_dir() est partagé, et deux instances du projet se
+ * voleraient mutuellement leur créneau de cleanup.
+ *
+ * @param array{path:string,name:string,ts:int}|null $last Dernière image.
+ */
+function cleanup_throttled(?array $last, int $now): void
+{
+    $lock = sys_get_temp_dir() . '/webcam_cleanup_'
+        . substr(hash('sha256', __DIR__), 0, 12) . '.ts';
+    // Pas de garde sur $last : quand aucune image lisible n'existe, anchor_ts
+    // renvoie l'heure courante, et c'est précisément le cas où il faut
+    // nettoyer — un dossier plein de fichiers aux horodatages inexploitables
+    // ne doit pas geler la rétention.
+    if (is_file($lock) && $now - (int)filemtime($lock) < 60) {
+        return;
+    }
+    // Le verrou est un throttle, jamais une condition de correction. S'il ne
+    // peut pas être écrit (tmp non inscriptible, open_basedir), @touch
+    // échoue, is_file reste faux et le ménage a lieu à chaque requête :
+    // dégradé, mais vivant. L'inverse — sauter le ménage faute de verrou —
+    // désactivait la rétention en silence, et sans cron plus rien ne
+    // supprime : le dossier grossit jusqu'à saturer le quota. Un scandir non
+    // throttlé sur un arbre d'un à deux dossiers jour est le moindre mal.
+    @touch($lock);
+    cleanup_old(anchor_ts($last, $now), RETENTION_SECONDS, $now);
+    cleanup_cache();
+}
+
+/**
+ * Supprime les images plus vieilles que $retention par rapport à $anchor,
+ * l'ancre fournie par anchor_ts() : la dernière image disponible, bornée à
+ * l'heure courante.
+ *
+ * Se caler sur la dernière image plutôt que sur `time()` fait que, si la
+ * caméra s'arrête, on conserve la dernière heure d'images connue au lieu de
+ * vider le dossier : le timelapse survit à une coupure. La borne haute, elle,
+ * évite le cas inverse — une horloge caméra en avance qui ferait tout effacer.
+ *
+ * Balaie tout l'arbre AAAA/MM/JJ (couvre une reprise après plusieurs jours
+ * de coupure, pas seulement J/J-1) et supprime au passage les dossiers
+ * jour/mois/année devenus vides. L'arbre reste minuscule en régime normal
+ * (rétention 1h → 1-2 dossiers jour). Confiné à snap_root().
+ *
+ * Deux régimes de suppression, sur **deux horloges différentes** :
+ *
+ *   - horodatage lisible → comparé à `$anchor - $retention`, donc à l'horloge
+ *     de la caméra, celle qui a écrit le nom ;
+ *   - horodatage inexploitable (date impossible, ou horloge caméra perdue
+ *     datant le fichier dans le futur) → comparé à `filemtime`, donc à
+ *     l'horloge du serveur, celle qui a reçu l'upload FTP.
+ *
+ * Mélanger les deux — purger sur `filemtime` avec un seuil dérivé de $anchor,
+ * ou l'inverse — supprimerait trop tôt ou jamais. Ce second régime existe
+ * parce que sans lui ces fichiers étaient **indélébiles** : invisibles à
+ * `list_day_dir`, donc jamais candidats à la suppression, et assez nombreux
+ * après une panne d'horloge pour saturer le disque. `filemtime` reste
+ * inutilisable pour *dater* une image (l'upload FTP le fausse), mais reste un
+ * repère acceptable pour décider qu'un fichier illisible a fait son temps.
+ *
+ * Ne touche que les noms conformes au contrat (`is_cam_filename`) : ce qui
+ * n'est pas un upload caméra n'est jamais supprimé, quel que soit son âge.
+ * Conséquence à connaître — après un changement de CAM_PREFIX, les anciennes
+ * images ne correspondent plus au contrat et ne sont plus nettoyées (voir
+ * doc/DEPLOIEMENT.md §3).
+ *
+ * @param int $anchor Ancre temporelle (epoch), issue de anchor_ts().
+ */
+function cleanup_old(int $anchor, int $retention, ?int $now = null): void
+{
+    $now ??= time();
+    $cutoff = $anchor - $retention;       // horloge caméra (nom de fichier)
+    $mtimeCutoff = $now - $retention;     // horloge serveur (réception FTP)
+    $root = snap_root();
+
+    foreach (scan_dirs($root, '/^\d{4}$/') as $y) {
+        foreach (scan_dirs("$root/$y", '/^\d{2}$/') as $m) {
+            foreach (scan_dirs("$root/$y/$m", '/^\d{2}$/') as $d) {
+                $dir = "$root/$y/$m/$d";
+                foreach (scandir($dir) ?: [] as $name) {
+                    $path = $dir . '/' . $name;
+                    if (!is_cam_filename($name) || !is_file($path)) {
+                        continue;
+                    }
+                    $ts = ts_from_name($name);
+                    if ($ts === null) {
+                        $mtime = @filemtime($path);
+                        if ($mtime !== false && $mtime < $mtimeCutoff) {
+                            @unlink($path);
+                        }
+                    } elseif ($ts < $cutoff) {
+                        @unlink($path);
+                    }
+                }
+                @rmdir($dir); // no-op si non vide
+            }
+            @rmdir("$root/$y/$m");
+        }
+        @rmdir("$root/$y");
+    }
+}
+
+require __DIR__ . '/lib_access.php';
+require __DIR__ . '/lib_mask.php';
