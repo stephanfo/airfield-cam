@@ -23,6 +23,15 @@ pour un sous-dossier, `/` pour une installation à la racine du domaine.
       (plus `chmod g+s snap` pour que les sous-dossiers créés par FTP
       l'héritent) sont nécessaires — sinon `unlink` échoue en silence et
       `snap/` grossit jusqu'à saturer le quota.
+- [ ] **Accès** : choisir `ACCESS_MODE` (`'token'` pour réserver la webcam,
+      `'public'` seulement si toutes les personnes filmées y consentent) et
+      créer les jetons (§6). Sans jeton en mode token, tout répond 404.
+- [ ] **Masque** : extension PHP **GD avec JPEG** présente si
+      `PRIVACY_MASK` n'est pas vide (`php -m | grep gd`, ou un `phpinfo()`
+      temporaire) — sinon l'app refuse de démarrer, en le disant.
+- [ ] Dossier `cache/` (à côté de l'app) inscriptible par le serveur web. Il
+      est créé à la première image masquée ; s'il ne peut pas l'être, l'app
+      masque à chaque requête (plus de CPU, aucune fuite).
 - [ ] Assets remplacés si vous ne gardez pas les placeholders
       (`logo.png`, `favicon.png`, `apple-touch-icon.png`, `og-image.jpg`).
 - [ ] Caméra configurée : envoi FTP vers `snap/`, création des
@@ -51,10 +60,29 @@ l'hébergeur applique bien le fichier, ce qu'aucun test local ne peut dire.
 
 ### L'application répond
 
+En mode token, ajouter `?t=<jeton>` aux URLs ci-dessous (ou ouvrir d'abord
+le lien à jeton dans le navigateur, qui dépose le cookie).
+
 - [ ] `GET <base>` → la page s'affiche, le timelapse charge ses images.
 - [ ] `GET <base>latest.jpg` → **200**, une image JPEG.
 - [ ] `GET <base>images.php` → **200**, du JSON dont les `url` sont
-      **relatives** (`snap/AAAA/MM/JJ/...`).
+      **relatives** (`image.php?f=AAAA%2FMM%2F...`).
+
+### L'accès est fermé (mode token)
+
+Dans une fenêtre de navigation privée, **sans** jeton :
+
+- [ ] `GET <base>`, `<base>latest.jpg`, `<base>images.php`,
+      `<base>mask.php` → **404**, page générique.
+- [ ] `GET <base>?t=nimportequoi` → **404**.
+- [ ] Avec un jeton adhérent : l'image est masquée ; `latest.jpg?t=…&o=1` →
+      **403** ; l'onglet Historique n'apparaît pas.
+- [ ] Avec un jeton `history` : une image de plus d'une heure s'affiche dans
+      l'onglet Historique ; avec un jeton adhérent, la même URL `image.php`
+      → **404**.
+
+`tools/test-acces.sh` rejoue tout cela (et davantage) en local, sur un
+docroot jetable.
 
 ### Les fichiers internes sont inaccessibles
 
@@ -67,6 +95,10 @@ l'hébergeur applique bien le fichier, ce qu'aucun test local ne peut dire.
       documentation ni sa version assemblée n'ont à être servies ici)
 - [ ] `GET <base>.git/HEAD` → **403/404** (si le dépôt est déployé tel quel)
 - [ ] `GET <base>snap/2026/` → **403**, pas de listing de dossier
+- [ ] `GET <base>snap/AAAA/MM/JJ/<une image réelle>.jpg` → **403** : plus
+      rien n'est servi en direct depuis `snap/`, images comprises
+- [ ] `GET <base>cache/` et une image sous `cache/…` → **403**
+- [ ] `GET <base>lib_access.php`, `<base>lib_mask.php` → **403**
 - [ ] `GET <base>snap/` → **301** vers `<base>` (ancienne adresse de la page)
 
 ### Le dossier d'upload n'exécute rien
@@ -85,14 +117,16 @@ demander chaque fichier par le navigateur :
       `.jpg`, mais un serveur en `AddHandler ... .php` l'exécuterait. C'est
       la raison d'être de la liste blanche de chemins.
 - [ ] `cam_01_20260611193004.jpg` déposé **à plat** dans `snap/` (hors
-      `AAAA/MM/JJ/`) → **403** : seul le chemin complet du contrat est servi.
+      `AAAA/MM/JJ/`) → **403**.
 
 **Supprimer ces fichiers de test ensuite.**
 
 ### En-têtes
 
-- [ ] `curl -I` sur un snapshot de `snap/` → `Cache-Control: public,
-      max-age=86400, immutable`, **sans** `Pragma` ni `Expires`.
+- [ ] `curl -I` sur une URL `image.php?f=…` du JSON → `Cache-Control:
+      private, max-age=86400, immutable` (`public` en mode public sans
+      jeton), **sans** `Pragma` ni `Expires`. Si `no-store` apparaît, le
+      `.htaccess` écrase l'en-tête PHP : vérifier le `Header setifempty`.
 - [ ] `curl -I <base>logo.png` → `Cache-Control: public, max-age=604800`.
 - [ ] `curl -I <base>` → `Content-Security-Policy`, `X-Frame-Options`,
       `X-Content-Type-Options` présents ; `X-Powered-By` absent.
@@ -166,6 +200,14 @@ Hors du périmètre du code, mais déterminant pour la sécurité de l'ensemble.
 
 ## 5. Mise à jour
 
+**Mise à jour vers la version à jetons** : `ACCESS_MODE`, `ACCESS_TOKENS`
+et `PRIVACY_MASK` sont obligatoires ; un `config.php` antérieur refuse de
+démarrer tant qu'ils manquent. C'est voulu : rien ne s'ouvre au public par
+oubli. Les applis tierces qui lisaient `latest.jpg` doivent désormais passer
+`?t=<jeton>` en mode token — et une page **publique** ne doit jamais
+l'embarquer (le jeton y serait lisible par tous).
+
+
 `config.php` et le dossier `snap/` ne sont pas versionnés : une mise à jour
 consiste à remplacer les fichiers de code sans y toucher.
 
@@ -195,3 +237,63 @@ publics.
 
 Le premier chargement de la page après mise à jour suffit donc à valider la
 configuration.
+
+## 6. Accès par jeton et masque de confidentialité
+
+### Créer et partager un jeton
+
+```bash
+php -r 'echo bin2hex(random_bytes(16)), "\n";'
+```
+
+Ajouter une ligne nommée dans `ACCESS_TOKENS` (voir `config.example.php`),
+avec ses trois droits : `history` (archive complète, sur la rétention),
+`unmasked` (original), `admin` (éditeur de masque, et donc l'original). Le
+lien à partager est :
+
+```
+https://<domaine><base>?t=<jeton>
+```
+
+À la première visite, le jeton passe dans un cookie d'un an et disparaît de
+la barre d'adresse. Sur un appareil partagé, le bouton « Oublier ce lien »
+l'efface.
+
+**Révoquer** : retirer la ligne de `ACCESS_TOKENS`. Les cookies qui portent
+ce jeton cessent de fonctionner à la requête suivante. Un jeton par usage
+(adhérents, bureau…) permet d'en révoquer un sans renvoyer de lien à tous.
+
+**HTTPS obligatoire** en mode token : le jeton circule dans l'URL et le
+cookie.
+
+### Définir le masque
+
+1. Ouvrir `<base>mask.php` avec un jeton `admin`.
+2. Dessiner les zones sur la dernière image originale (opaques ou floues).
+3. Copier le bloc généré à la place de `const PRIVACY_MASK = [...]` dans
+   `config.php`, déployer.
+4. « Masque en service » dans l'éditeur, ou la page avec un jeton
+   adhérent : vérifier le rendu réel.
+
+Changer le masque invalide le cache seul (nouvelle empreinte) ; l'ancien
+dossier de `cache/` est purgé au passage suivant du ménage.
+
+### Après un déplacement de la caméra
+
+Les images déjà stockées ont l'ancien cadrage : le nouveau masque ne les
+couvre pas.
+
+1. Couper l'envoi FTP de la caméra (ou passer en `ACCESS_MODE = 'token'`
+   sans jeton le temps de l'opération).
+2. Vider `snap/` (garder le dossier lui-même) et `cache/`.
+3. Repositionner la caméra, la relancer, attendre une image.
+4. Redessiner le masque (`mask.php`), le déployer, vérifier avec un jeton
+   adhérent.
+
+### Ce que le masque ne couvre pas
+
+Le masque est appliqué à ce que **ce site** diffuse. L'original reste
+stocké sur l'hébergement pendant la rétention (pour les jetons `unmasked`),
+transite en FTP depuis la caméra, et reste accessible à qui administre
+l'hébergement. Si l'original ne doit exister nulle part, utiliser le masque
+natif de la caméra — au prix de l'accès non masqué.

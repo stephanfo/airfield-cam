@@ -36,10 +36,11 @@ de la piste avant un vol, depuis ordinateur ou mobile.
 
 ### Non-objectifs (hors périmètre v1)
 
-- Authentification / comptes utilisateurs.
+- Comptes utilisateurs (identifiant / mot de passe). L'accès par lien à
+  jeton est venu ensuite : voir §7.
 - Flux vidéo temps réel (RTSP/HLS) — on reste sur des snapshots JPEG.
 - Multi-caméras (une seule caméra pour l'instant).
-- Stockage long terme / archivage au-delà de la fenêtre de rétention.
+- Stockage long terme / archivage au-delà de la rétention configurée.
 - Détection de mouvement, alertes, IA.
 
 ---
@@ -149,3 +150,54 @@ Détail des composants et contrats : voir [TECHNIQUE.md](TECHNIQUE.md).
 - [ ] L'horodatage affiché correspond à l'image montrée.
 - [ ] Page utilisable et lisible sur mobile.
 - [ ] Aucune image conservée au-delà de la fenêtre de rétention.
+
+---
+
+## 7. Accès réservé et masque de confidentialité (2026-11-06)
+
+### Contexte
+
+Un adhérent a signalé que la webcam exposait les personnes entrant et
+sortant de l'aéroclub, diffusées à tout Internet. La caméra est déplacée,
+et deux mesures s'ajoutent :
+
+1. **Masque de confidentialité** : des zones de l'image sont masquées
+   (opaques ou floues) sur tout ce qui est diffusé.
+2. **Accès réservé** : la page n'est plus publique. Elle se partage avec les
+   adhérents par un lien à jeton.
+
+### Décisions
+
+| Sujet | Décision |
+|---|---|
+| Mode d'accès | Choix explicite et obligatoire en config (`public` / `token`). Le mode public reste possible si tous les participants consentent à la diffusion. |
+| Jetons | Plusieurs, nommés, révocables un par un. Trois droits indépendants : historique, original, admin. |
+| Sans jeton | 404 générique : rien ne révèle la webcam. |
+| Lien | Le jeton de l'URL devient un cookie (1 an) puis disparaît de la barre d'adresse. Bouton « Oublier ce lien ». |
+| Masque | Zones dessinées dans un éditeur visuel (droit admin), qui génère la config. Appliqué côté serveur. |
+| Historique | Onglet « Historique » (droit dédié) : un jour et une plage horaire, rejoués par le lecteur du timelapse. Plage longue échantillonnée. Profondeur = rétention, égale par défaut à la fenêtre pour ne pas trahir l'option. |
+| Original | Jeton `unmasked` : original par défaut, bascule « Vue adhérents (masquée) » pour contrôler le masque. |
+| Téléchargement | L'image affichée se télécharge dans tous les modes, masquée ou non selon les droits. |
+| Sites tiers | Les sites publics du club retirent la webcam : un jeton embarqué dans une page publique serait publié. |
+| Déplacement caméra | Purge manuelle de `snap/` et `cache/`, puis nouveau masque. |
+
+### Critères d'acceptation
+
+- [ ] Sans jeton (mode token) : 404 sur la page, le JSON, les images,
+      `latest.jpg`, l'éditeur.
+- [ ] Jeton adhérent : Live + Timelapse, images masquées, ni original ni
+      historique (même en devinant une URL).
+- [ ] Jeton historique : onglet Historique sur toute la rétention.
+- [ ] Jeton original : image sans masque, bascule vers la vue adhérents.
+- [ ] Jeton admin : éditeur de masque ; le bloc généré, collé en config,
+      donne le rendu prévu.
+- [ ] Un jeton retiré de la config cesse immédiatement de fonctionner, cookie
+      compris.
+- [ ] Une image impossible à masquer n'est jamais servie en original.
+
+### RGPD (à porter par le club)
+
+Même masquée, la webcam filme un lieu de passage ; l'original non masqué
+reste une donnée personnelle. À prévoir côté club : information des
+personnes (panneau), rétention courte, liste restreinte de jetons
+`unmasked`, et décision écrite avant tout passage en mode public.

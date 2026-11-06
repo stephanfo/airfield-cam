@@ -17,7 +17,13 @@ dans les requêtes). Docs : `README.md` (installation), `doc/PRD.md`
 
 Configuration : `config.php` (local, non versionné) avec fallback sur
 `config.example.php`. Toute valeur d'instance (préfixe caméra, titres,
-URL, fenêtre/rétention, CORS) y vit — ne pas la remettre en dur.
+URL, fenêtre/rétention, CORS, mode d'accès, jetons, masque) y vit — ne pas
+la remettre en dur.
+
+Accès : `ACCESS_MODE` (`public` | `token`, obligatoire), jetons nommés à
+trois droits (`history`, `unmasked`, `admin`), masque de confidentialité
+(`PRIVACY_MASK`) appliqué côté serveur. Conception :
+`doc/CONCEPTION-ACCES-MASQUE.md`.
 
 ## Commandes
 
@@ -27,7 +33,10 @@ URL, fenêtre/rétention, CORS) y vit — ne pas la remettre en dur.
 php -S 127.0.0.1:8000
 
 # Lint
-php -l lib.php && php -l images.php && php -l latest.php && php -l index.php
+for f in *.php; do php -l "$f"; done
+
+# Jetons, droits, masque, échec fermé : php -S sur un docroot jetable.
+tools/test-acces.sh
 
 # .htaccess sur un vrai Apache (docroot jetable, fichiers hostiles dans snap/,
 # nominal + sans mod_headers + sans mod_rewrite). Sortie 0 si tout passe.
@@ -40,8 +49,10 @@ npm --prefix site install
 
 Pas de build. Vérification = serveur dev + curl (`images.php` → JSON,
 `latest.php` → image, en-têtes via `curl -I`), plus `tools/test-htaccess.sh`
-dès qu'on touche au `.htaccess` — c'est le seul test automatisé du projet, et
-`php -S` ne peut structurellement pas le remplacer.
+dès qu'on touche au `.htaccess` (`php -S` ne peut structurellement pas le
+remplacer), et `tools/test-acces.sh` dès qu'on touche à l'accès, au masque
+ou aux endpoints. En dev, `php -S` sert `snap/` en statique : ce n'est pas
+le comportement de prod.
 Les dossiers `snap/2026/...` sont des données de test locales (ignorés
 par git).
 
@@ -50,16 +61,24 @@ par git).
 - `lib.php` — fonctions partagées. `snap_root()` = `__DIR__ . '/snap'`
   (même layout dev et prod). Parcours de l'arbre `AAAA/MM/JJ` via
   `scan_dirs()`/`list_day_dir()`.
+- `lib_access.php` — jeton (`?t=` ou cookie) → droits ; 404 générique.
+- `lib_mask.php` — rendu du masque (GD), cache `cache/<empreinte>/`,
+  `serve_image()`, `cleanup_cache()`.
 - `latest.php` — streame la dernière image (URL stable pour applis
   tierces, exposée en `latest.jpg` via `.htaccess`). Anti-cache + garde-fou
-  `realpath` sous `snap_root()`.
-- `images.php` — JSON de la fenêtre courante (source du timelapse) **et**
-  cleanup paresseux : supprime images au-delà de `RETENTION_SECONDS` +
-  dossiers vides, throttlé à 1 passage/min (endpoint public).
+  `realpath` ; masquée selon les droits, repli sur l'image précédente si la
+  dernière ne se masque pas.
+- `image.php` — **seule** porte vers un fichier de `snap/` (`?f=AAAA/MM/JJ/nom`).
+- `images.php` — JSON de la fenêtre courante (ou d'une plage, droit
+  `history`) **et** cleanup paresseux (`cleanup_throttled`, dans lib.php) :
+  supprime images au-delà de `RETENTION_SECONDS` + dossiers vides + cache
+  obsolète, throttlé à 1 passage/min, lancé **avant** le contrôle d'accès.
+- `mask.php` — éditeur visuel du masque (droit `admin`), n'écrit rien.
 - `config.example.php` — toutes les constantes de l'instance ; `lib.php`
   charge `config.php` s'il existe, sinon ce fichier.
-- `index.php` — page unique, deux modes (Live / Timelapse) pilotés en JS,
-  en-têtes de sécurité (CSP same-origin, inline autorisé).
+- `index.php` — page unique, modes Live / Timelapse / Historique pilotés en
+  JS, en-têtes de sécurité (CSP same-origin, inline autorisé). Dépose le
+  cookie d'accès ; `?oublier=1` l'efface.
 - `site/` — vitrine HTML/CSS écrite à la main (`/`) + documentation VitePress
   (`/doc/`), publiées sur https://airfield-cam.ratelet.fr par
   `.github/workflows/pages.yml`. **Seul endroit du dépôt avec npm et un
@@ -88,27 +107,39 @@ Invariants à ne pas casser :
 - La fenêtre effective est `min(WINDOW_SECONDS, RETENTION_SECONDS)`
   (`EFFECTIVE_WINDOW_SECONDS`) : on n'annonce jamais une durée que la
   rétention a déjà supprimée.
-- Les URLs du JSON (`web_path`) sont **relatives** à la page
-  (`snap/2026/06/11/x.jpg`).
-- Tout chemin manipulé reste confiné à `snap_root()` ; aucune entrée
-  utilisateur ne touche le système de fichiers.
+- Les URLs du JSON (`image_url`) sont **relatives** à la page
+  (`image.php?f=2026%2F06%2F11%2Fx.jpg&v=…`).
+- Tout chemin manipulé reste confiné à `snap_root()` (ou `cache_root()`) ;
+  le seul paramètre qui désigne un fichier (`f`) passe par
+  `resolve_snap_rel()`.
+- **Rien n'est servi directement depuis `snap/` ni `cache/`** : les noms
+  sont devinables, Apache ne vérifie pas de jeton. Toute image passe par
+  `image.php`/`latest.php`, qui revérifient accès, **droit temporel**
+  (`access_can_see_ts` : sans `history`, fenêtre seulement) et original.
+- **Masque : échec fermé.** Toute erreur de rendu → 503, jamais l'original.
+  Le cache est une optimisation : non inscriptible = plus de CPU, pas de fuite.
+- **Le cleanup tourne avant le contrôle d'accès** : sinon, en mode token,
+  une webcam que personne ne consulte garderait ses images indéfiniment.
+- `ACCESS_MODE` n'a **pas** de valeur implicite, et un jeton ne doit jamais
+  apparaître dans un message d'erreur.
 
 ## Sécurité — pièges principaux
 
 Le sous-dossier `snap/` est la cible des uploads FTP de la caméra. Le
 `.htaccess` racine (unique) combine : liste blanche PHP
-(`index|latest|images.php`), liste blanche `snap/` (**seul le chemin
-complet `AAAA/MM/JJ/<préfixe>_<canal>_<horodatage>.jpg` est servi**) +
-règle rewrite `[F]` refusant tout PHP — extensions alternatives
+(`index|latest|images|image|mask.php`), refus **complet** de `snap/` et
+`cache/` (les images passent par `image.php`) + règle rewrite `[F]`
+refusant tout PHP — extensions alternatives
 (`.phtml`, `.phar`, `.pht`, `.phpN`) et casse comprises, car le mapping
 handler Apache est insensible à la casse. La règle `[F]` est
 indispensable car `FilesMatch` matche par nom de fichier, pas par
 chemin : sans elle, un `index.php` déposé dans `snap/` serait exécuté.
 
-La liste blanche `snap/` porte sur le nom complet et non sur le seul
-suffixe `.jpg` : un `evil.php.jpg` passerait sinon, et un serveur en
-`AddHandler application/x-httpd-php .php` l'exécuterait (le mapping
-handler ne regarde pas que la dernière extension).
+Ne jamais rouvrir `snap/` en statique, même « seulement les `.jpg` du
+contrat » : cela contournerait jetons, droit temporel et masque.
+
+L'anti-cache global du `.htaccess` est en `Header setifempty` : un `set`
+écraserait le cache long qu'`image.php` pose sur les snapshots.
 
 Le même bloc de refus ferme `site/` et `_site/` (les sources et la sortie du
 site de documentation, embarquées par un déploiement du dépôt tel quel) ;
@@ -120,5 +151,6 @@ blanche, sinon 403 en prod ; ne jamais mettre de code dans `snap/` ; et
 légitimes avant les règles `[F]`). `php -S` ignore le `.htaccess` → ces
 règles ne se vérifient qu'en prod (checklist dans `doc/DEPLOIEMENT.md` §2).
 
-`config.php` contient la config de l'instance : il ne doit **jamais** être
-ajouté à la liste blanche des points d'entrée.
+`config.php` contient la config de l'instance, **jetons compris en clair** :
+il ne doit **jamais** être ajouté à la liste blanche des points d'entrée, pas
+plus que `lib*.php`.
