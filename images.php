@@ -27,19 +27,11 @@ $now = time();
 $last = latest_image();
 
 // Ménage AVANT le contrôle d'accès : voir cleanup_throttled().
-cleanup_throttled($last, $now);
+cleanup_throttled($now, $last);
 
 $rights = access_require();
 
-// --- CORS : autorise des applis tierces à consommer la liste JSON depuis une
-//     autre origine. Liste blanche définie en config. `Vary: Origin` pour ne
-//     pas empoisonner les caches. En mode token, le jeton doit être dans
-//     l'URL : le CORS n'ouvre rien à lui seul.
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin !== '' && in_array($origin, CORS_ALLOWED_ORIGINS, true)) {
-    header("Access-Control-Allow-Origin: $origin");
-    header('Vary: Origin');
-}
+cors_headers();
 
 /** Réponse d'erreur JSON (requête mal formée). */
 $fail = static function (int $code, string $msg): void {
@@ -56,6 +48,7 @@ $fail = static function (int $code, string $msg): void {
 $anchor = anchor_ts($last, $now);
 
 $range = null;
+$sampled = null;   // nombre d'images de la plage, si elle a été échantillonnée
 if (isset($_GET['date']) || isset($_GET['from']) || isset($_GET['to'])) {
     if (!$rights['history']) {
         $fail(403, 'Historique non autorisé pour ce jeton.');
@@ -94,6 +87,7 @@ if ($range === null) {
     // journée entière se rejoue en accéléré, du début à la fin.
     $n = count($imgs);
     if ($n > MAX_IMAGES) {
+        $sampled = $n;
         $picked = [$imgs[$n - 1]];
         if (MAX_IMAGES > 1) {
             $picked = [];
@@ -124,7 +118,7 @@ if ($rights['history']) {
     // droit : la réponse ne laisse pas deviner que l'archive existe.
     $payload['days'] = list_days();
     if ($range !== null) {
-        $payload['sampled'] = isset($n) && $n > MAX_IMAGES ? $n : null;
+        $payload['sampled'] = $sampled;
     }
 }
 

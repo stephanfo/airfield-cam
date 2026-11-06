@@ -566,9 +566,12 @@ function list_days(): array
  * mutualisé, sys_get_temp_dir() est partagé, et deux instances du projet se
  * voleraient mutuellement leur créneau de cleanup.
  *
- * @param array{path:string,name:string,ts:int}|null $last Dernière image.
+ * @param array{path:string,name:string,ts:int}|null|false $last Dernière
+ *        image si l'appelant l'a déjà (null = aucune), false = à calculer —
+ *        seulement si le ménage a effectivement lieu : la page n'a pas à
+ *        parcourir l'arbre à chaque affichage pour un throttle qui dit non.
  */
-function cleanup_throttled(?array $last, int $now): void
+function cleanup_throttled(int $now, array|null|false $last = false): void
 {
     $lock = sys_get_temp_dir() . '/webcam_cleanup_'
         . substr(hash('sha256', __DIR__), 0, 12) . '.ts';
@@ -587,6 +590,9 @@ function cleanup_throttled(?array $last, int $now): void
     // supprime : le dossier grossit jusqu'à saturer le quota. Un scandir non
     // throttlé sur un arbre d'un à deux dossiers jour est le moindre mal.
     @touch($lock);
+    if ($last === false) {
+        $last = latest_image();
+    }
     cleanup_old(anchor_ts($last, $now), RETENTION_SECONDS, $now);
     cleanup_cache();
 }
@@ -661,6 +667,22 @@ function cleanup_old(int $anchor, int $retention, ?int $now = null): void
             @rmdir("$root/$y/$m");
         }
         @rmdir("$root/$y");
+    }
+}
+
+/**
+ * CORS : liste blanche d'origines (CORS_ALLOWED_ORIGINS), jamais `*`, jamais
+ * de credentials. Inutile pour une balise <img> (jamais soumise au CORS),
+ * nécessaire à un fetch()/XHR depuis une autre origine. En mode token, le
+ * jeton doit passer dans l'URL : le CORS n'ouvre rien à lui seul. `Vary:
+ * Origin` pour ne pas empoisonner les caches.
+ */
+function cors_headers(): void
+{
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    if (is_string($origin) && $origin !== '' && in_array($origin, CORS_ALLOWED_ORIGINS, true)) {
+        header("Access-Control-Allow-Origin: $origin");
+        header('Vary: Origin');
     }
 }
 

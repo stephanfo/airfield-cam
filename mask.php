@@ -287,7 +287,9 @@ header('Cache-Control: no-store, max-age=0');
     serverView = !serverView;
     btn('server').classList.toggle('on', serverView);
     photo.src = (serverView ? 'latest.php?o=0' : 'latest.php?o=1') + '&_=' + Date.now();
-    layer.hidden = serverView;
+    // Pas `layer.hidden` : la propriété n'existe que sur les éléments HTML ;
+    // sur un <g> SVG elle ne masque rien.
+    layer.style.display = serverView ? 'none' : '';
   }
   btn('server').addEventListener('click', toggleServer);
 

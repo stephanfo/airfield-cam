@@ -27,7 +27,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
 // Ménage de la rétention AVANT le contrôle d'accès : voir cleanup_throttled().
-cleanup_throttled(latest_image(), time());
+cleanup_throttled(time());
 
 // « Oublier ce lien » : efface le cookie de cet appareil. Pas de jeton requis
 // (il n'y a rien à protéger dans un effacement) ; réponse neutre.
@@ -141,6 +141,10 @@ header("Content-Security-Policy: default-src 'none'; img-src 'self'; "
     . "frame-ancestors 'self'");
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
+// La page embarque le jeton de son porteur (URL stable latest.jpg) : jamais
+// en cache, ni chez un proxy ni dans le navigateur. Explicite plutôt que
+// confié au .htaccess (en `setifempty`, et absent sous `php -S`).
+header('Cache-Control: no-store, max-age=0');
 if (ACCESS_MODE !== 'token') {
     // En mode token, access_headers() a posé `no-referrer`.
     header('Referrer-Policy: strict-origin-when-cross-origin');
@@ -900,13 +904,16 @@ if (ACCESS_MODE !== 'token') {
   const dlLive = document.getElementById('download');
   const dlFrame = document.getElementById('tl-download');
   async function refreshLive() {
-    photo.src = latestSrc();
+    // Même URL pour l'affichage et le téléchargement : un second cache-buster
+    // ferait télécharger une image plus récente que celle à l'écran.
+    const src = latestSrc();
+    photo.src = src;
+    dlLive.href = src;
     await fetchList();
     if (lastTs !== null) {
       stamp.textContent = fmt(lastTs);
       dlLive.download = fileName(lastTs);
     }
-    dlLive.href = latestSrc();
   }
 
   function tickAgo() {
@@ -1009,6 +1016,7 @@ if (ACCESS_MODE !== 'token') {
 
   async function enterHistory() {
     setMode('history');
+    emptyLabel = 'Aucune image sur cette plage';
     images = [];
     showFrame(0);
     // Premier passage : bornes du sélecteur et plage par défaut — la dernière

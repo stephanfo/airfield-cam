@@ -35,8 +35,7 @@ if ($img === null) {
     access_not_found();
 }
 
-$anchor = anchor_ts(latest_image());
-if (!access_can_see_ts($rights, $img['ts'], $anchor)) {
+if (!access_can_see_ts($rights, $img['ts'])) {
     // Même réponse qu'une image inexistante : pas de quoi sonder l'archive.
     access_not_found();
 }

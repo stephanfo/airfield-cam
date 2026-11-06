@@ -59,8 +59,10 @@ cp config.example.php config.php
 mkdir snap && chmod 755 snap
 ```
 
-Puis éditer **`config.php`** — au minimum `CAM_PREFIX`, `SITE_TITLE` et
-`SITE_BASE_URL` — et **`.htaccess`** : ajuster `RewriteBase` **et les deux
+Puis éditer **`config.php`** — au minimum `CAM_PREFIX`, `SITE_TITLE`,
+`SITE_BASE_URL`, et l'accès : par défaut `ACCESS_MODE = 'token'` **sans
+aucun jeton**, donc tout répond 404 tant qu'on n'en a pas créé un (ou choisi
+`'public'`) — et **`.htaccess`** : ajuster `RewriteBase` **et les deux
 `ErrorDocument`** au chemin d'installation (`/webcam/` ou `/`). Ces trois
 lignes sont marquées « ⚠️ À ADAPTER » dans le fichier. Oublier les
 `ErrorDocument` ne casse pas la page, mais chaque requête refusée renvoie

@@ -230,13 +230,18 @@ function access_clear_cookie(): void
  * à contourner le droit. Une marge couvre l'image qui sort de la fenêtre
  * pendant qu'un visiteur rejoue la liste qu'il vient de recevoir.
  *
+ * L'ancre (dernière image) n'est calculée que si elle sert : un jeton
+ * `history` qui parcourt l'archive n'a pas à faire scanner l'arbre à chaque
+ * image.
+ *
  * @param array{history:bool} $rights
  */
-function access_can_see_ts(array $rights, int $ts, int $anchor): bool
+function access_can_see_ts(array $rights, int $ts): bool
 {
     if ($rights['history']) {
         return true;
     }
+    $anchor = anchor_ts(latest_image());
     $grace = max(300, intdiv(LIST_MS, 1000) * 2);
     return $ts >= $anchor - EFFECTIVE_WINDOW_SECONDS - $grace;
 }

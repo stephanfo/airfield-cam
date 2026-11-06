@@ -22,15 +22,7 @@ require __DIR__ . '/lib.php';
 
 $rights = access_require();
 
-// --- CORS : même liste blanche que images.php. Inutile pour une balise <img>
-//     (jamais soumise au CORS), indispensable dès qu'une appli tierce lit
-//     l'image par fetch()/XHR. En mode token, le jeton doit être dans l'URL :
-//     le CORS n'ouvre rien à lui seul (pas de credentials intersites).
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin !== '' && in_array($origin, CORS_ALLOWED_ORIGINS, true)) {
-    header("Access-Control-Allow-Origin: $origin");
-    header('Vary: Origin');
-}
+cors_headers();
 
 $img = latest_image();
 
