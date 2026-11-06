@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+#
+# Vérifie le contrôle d'accès par jeton et le masque de confidentialité.
+#
+# Monte un docroot jetable (copie des fichiers PHP du projet + une config de
+# test), génère des images de test avec GD, lance `php -S` et vérifie par curl
+# ce que chaque profil obtient : anonyme, jeton adhérent (fenêtre + masque),
+# jeton bureau (historique + original + admin), jeton inconnu, mode public.
+#
+# Ce script ne lit pas le .htaccess (php -S l'ignore) : la fermeture de snap/
+# et cache/ côté Apache se vérifie avec tools/test-htaccess.sh. Les deux
+# tests sont complémentaires.
+#
+# Usage :  tools/test-acces.sh          depuis la racine du projet
+#          PORT=9999 tools/test-acces.sh
+#
+# Sortie 0 si tout passe, 1 si une attente est violée, 2 si PHP/GD manque.
+#
+# Copyright (C) 2026 Stephanfo
+#
+# Ce programme est un logiciel libre : vous pouvez le redistribuer et/ou le
+# modifier selon les termes de la GNU Affero General Public License version 3,
+# telle que publiée par la Free Software Foundation. Distribué sans aucune
+# garantie — voir le fichier LICENSE.
+
+set -u
+
+PORT="${PORT:-8790}"
+PROJET="$(cd "$(dirname "$0")/.." && pwd)"
+command -v php >/dev/null || { echo "php introuvable"; exit 2; }
+php -r 'exit(function_exists("imagecreatefromjpeg") ? 0 : 1);' || { echo "Extension GD (JPEG) absente"; exit 2; }
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/acces-test.XXXXXX")"
+APP="$TMP/app"
+SRV_PID=""
+trap '[ -n "$SRV_PID" ] && { kill "$SRV_PID"; wait "$SRV_PID"; } 2>/dev/null; rm -rf "$TMP"' EXIT
+mkdir -p "$APP"
+for f in index.php latest.php images.php image.php mask.php lib.php lib_access.php lib_mask.php config.example.php; do
+    cp "$PROJET/$f" "$APP/"
+done
+
+ADH='adherents0123456789abcdef'
+BUR='bureau0123456789abcdef0000'
+
+# config.php de test : variantes par mode / masque / jetons.
+ecrire_config() {  # ecrire_config <mode> [jetons-php]
+    sed -e "s/^const ACCESS_MODE = .*/const ACCESS_MODE = '$1';/" \
+        -e "s/^const RETENTION_SECONDS = .*/const RETENTION_SECONDS = 86400;/" \
+        -e "s/^const MAX_IMAGES = .*/const MAX_IMAGES = 5;/" \
+        "$APP/config.example.php" > "$APP/config.php"
+    php -r '
+        $f = $argv[1]; $s = file_get_contents($f);
+        $s = str_replace("const ACCESS_TOKENS = [];", "const ACCESS_TOKENS = " . $argv[2] . ";", $s);
+        $s = str_replace("const PRIVACY_MASK = [];",
+            "const PRIVACY_MASK = [[\"type\" => \"opaque\", \"points\" => [[0, 0], [50, 0], [50, 50], [0, 50]]],"
+            . " [\"type\" => \"blur\", \"points\" => [[50, 50], [100, 50], [100, 100], [50, 100]]]];", $s);
+        file_put_contents($f, $s);' "$APP/config.php" "${2:-[]}"
+}
+JETONS="['adherents' => ['token' => '$ADH', 'history' => false, 'unmasked' => false, 'admin' => false],
+         'bureau'    => ['token' => '$BUR', 'history' => true,  'unmasked' => true,  'admin' => true]]"
+ecrire_config token "$JETONS"
+
+# Images : 8 récentes (une par minute), une de 2 h (hors fenêtre, dans la
+# rétention), une récente corrompue. Fond blanc + damier noir : le masque
+# opaque noircit le quart haut gauche, le flou grise le quart bas droit.
+php -r '
+    date_default_timezone_set("Europe/Paris");
+    $root = $argv[1]; $now = time();
+    $mk = function (int $ts, bool $ok) use ($root, $now) {
+        $dir = $root . "/snap/" . date("Y/m/d", $ts);
+        @mkdir($dir, 0777, true);
+        $f = "$dir/cam_01_" . date("YmdHis", $ts) . ".jpg";
+        if ($ok) {
+            $im = imagecreatetruecolor(400, 300);
+            imagefill($im, 0, 0, imagecolorallocate($im, 255, 255, 255));
+            $noir = imagecolorallocate($im, 0, 0, 0);
+            for ($x = 0; $x < 400; $x += 20) for ($y = 0; $y < 300; $y += 20)
+                if ((($x + $y) / 20) % 2) imagefilledrectangle($im, $x, $y, $x + 9, $y + 9, $noir);
+            imagejpeg($im, $f, 90);
+        } else {
+            file_put_contents($f, "\xFF\xD8\xFF\xE0 tronqué");
+        }
+        touch($f, $now - 3600);   // assez vieux pour être mis en cache
+        return $f;
+    };
+    for ($i = 8; $i >= 1; $i--) $mk($now - 60 * $i - 30, true);
+    $mk($now - 7200, true);
+    file_put_contents($argv[2], $mk($now - 20, false));
+' "$APP" "$TMP/corrompue.txt" || { echo "Génération des images impossible"; exit 2; }
+CORROMPUE_REL="$(sed "s|^$APP/snap/||" "$TMP/corrompue.txt")"
+VIEILLE_REL="$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | head -1)"
+RECENTE_REL="$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | sed -n 2p)"
+
+# Un dossier de cache d'une ancienne empreinte : le premier passage du
+# cleanup doit le supprimer, même sur une requête sans jeton.
+mkdir -p "$APP/cache/0123456789ab/2026/06/11"
+echo vieux > "$APP/cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg"
+
+# Sans opcache : la config est réécrite en cours de test, et un opcache CLI
+# actif (revalidate_freq) continuerait de servir l'ancienne.
+(cd "$APP" && exec php -d opcache.enable=0 -d opcache.enable_cli=0 -S "127.0.0.1:$PORT" >"$TMP/srv.log" 2>&1) &
+SRV_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
+    sleep 0.3
+done
+
+URL="http://127.0.0.1:$PORT"
+echec=0
+ok()   { printf '  ok     %s\n' "$1"; }
+ko()   { printf '  ECHEC  %s\n' "$1"; echec=1; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+attendre() {  # attendre <code> <intitulé> <curl args...>
+    local att="$1" lib="$2"; shift 2
+    local c; c="$(code "$@")"
+    [ "$c" = "$att" ] && ok "$c  $lib" || ko "$c  $lib  (attendu $att)"
+}
+md5f() { php -r 'echo md5_file($argv[1]);' "$1"; }
+md5u() { curl -s "$@" | php -r 'echo md5(stream_get_contents(STDIN));'; }
+
+echo "[1] Sans jeton (mode token) — tout répond 404"
+attendre 404 'page'                 "$URL/"
+attendre 404 'images.php'           "$URL/images.php"
+attendre 404 'latest.php'           "$URL/latest.php"
+attendre 404 'image.php récente'    "$URL/image.php?f=$RECENTE_REL"
+attendre 404 'mask.php'             "$URL/mask.php"
+attendre 404 'jeton inconnu'        "$URL/?t=inconnu0123456789abcdef"
+attendre 404 'cookie inconnu'       -b "webcam_acces=inconnu0123456789abcdef" "$URL/"
+curl -s -D - -o /dev/null -b "webcam_acces=inconnu0123456789abcdef" "$URL/" | grep -qi '^set-cookie: webcam_acces=deleted' \
+    && ok 'cookie révoqué effacé' || ko 'cookie révoqué non effacé'
+[ ! -e "$APP/cache/0123456789ab" ] && ok 'cleanup lancé sans jeton : ancienne empreinte purgée' \
+    || ko 'ancienne empreinte de cache toujours là'
+
+echo "[2] Jeton adhérent — fenêtre + masque"
+J="$TMP/jar-adh"
+hdr="$(curl -s -D - -o /dev/null -c "$J" "$URL/?t=$ADH")"
+echo "$hdr" | head -1 | grep -q ' 200' && ok '200  page avec ?t=' || ko 'page avec ?t= : pas 200'
+echo "$hdr" | grep -i '^set-cookie: webcam_acces=' | grep -qi 'httponly' && ok 'cookie HttpOnly déposé' || ko 'cookie absent ou sans HttpOnly'
+echo "$hdr" | grep -qi '^referrer-policy: no-referrer' && ok 'Referrer-Policy: no-referrer' || ko 'Referrer-Policy manquant'
+attendre 200 'page avec le cookie seul'  -b "$J" "$URL/"
+json="$(curl -s -b "$J" "$URL/images.php")"
+echo "$json" | php -r '$d = json_decode(stream_get_contents(STDIN), true);
+    exit(count($d["images"]) === 5 && str_starts_with($d["images"][0]["url"], "image.php?f=") && !isset($d["days"]) ? 0 : 1);' \
+    && ok 'JSON : 5 images (MAX_IMAGES), URLs image.php relatives, pas de « days »' || ko "JSON inattendu : $json"
+attendre 200 'image récente'             -b "$J" "$URL/image.php?f=$RECENTE_REL"
+attendre 404 'image hors fenêtre (2 h)'  -b "$J" "$URL/image.php?f=$VIEILLE_REL"
+attendre 403 'original demandé (o=1)'    -b "$J" "$URL/image.php?f=$RECENTE_REL&o=1"
+attendre 403 'latest.php original'       -b "$J" "$URL/latest.php?o=1"
+attendre 403 'historique (date=)'        -b "$J" "$URL/images.php?date=2026-01-01"
+attendre 404 'mask.php sans droit admin' -b "$J" "$URL/mask.php"
+attendre 503 'image corrompue : échec fermé, jamais l’original' -b "$J" "$URL/image.php?f=$CORROMPUE_REL"
+orig="$(md5f "$APP/snap/$RECENTE_REL")"
+[ "$(md5u -b "$J" "$URL/image.php?f=$RECENTE_REL")" != "$orig" ] && ok 'image servie ≠ original' || ko 'ORIGINAL SERVI À UN ADHÉRENT'
+curl -s -b "$J" "$URL/image.php?f=$RECENTE_REL" -o "$TMP/masquee.jpg"
+# Opaque : aplat sombre. Flou : le damier (0 ↔ 255) devient quasi uniforme.
+php -r '$i = imagecreatefromjpeg($argv[1]); $o = imagecolorat($i, 50, 50) & 0xFF;
+        $min = 255; $max = 0;
+        for ($x = 220; $x < 380; $x += 3) for ($y = 170; $y < 280; $y += 3) {
+            $v = imagecolorat($i, $x, $y) & 0xFF; $min = min($min, $v); $max = max($max, $v); }
+        exit($o < 60 && $max - $min < 60 ? 0 : 1);' "$TMP/masquee.jpg" \
+    && ok 'zone opaque sombre, zone floue sans contraste' || ko 'rendu du masque inattendu'
+ls "$APP"/cache/*/"$RECENTE_REL" >/dev/null 2>&1 && ok 'version masquée mise en cache' || ko 'pas de cache écrit'
+[ "$(md5u -b "$J" "$URL/latest.php")" != "$(md5f "$APP/snap/$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | tail -2 | head -1)")" ] \
+    && ok 'latest.php masqué' || ko 'latest.php sert l’original'
+
+echo "[3] Entrées hostiles"
+attendre 404 'f=../config.php'           -b "$J" "$URL/image.php?f=../config.php"
+attendre 404 'f avec ..'                 -b "$J" "$URL/image.php?f=2026/06/11/../../../../config.php"
+attendre 404 'f dans un dossier menteur' -b "$J" "$URL/image.php?f=2001/01/01/$(basename "$RECENTE_REL")"
+attendre 404 'f tableau'                 -b "$J" "$URL/image.php?f[]=x"
+attendre 400 'date invalide'             "$URL/images.php?t=$BUR&date=2026-02-31"
+attendre 400 'fin avant début'           "$URL/images.php?t=$BUR&date=2026-01-01&from=10:00&to=09:00"
+
+echo "[4] Jeton bureau (?t= sans cookie) — historique + original + admin"
+attendre 200 'image hors fenêtre (2 h)'  "$URL/image.php?f=$VIEILLE_REL&t=$BUR"
+[ "$(md5u "$URL/image.php?f=$RECENTE_REL&t=$BUR&o=1")" = "$orig" ] && ok 'o=1 : original octet pour octet' || ko 'o=1 ne renvoie pas l’original'
+[ "$(md5u "$URL/image.php?f=$RECENTE_REL&t=$BUR")" = "$orig" ] && ok 'sans o : original par défaut' || ko 'sans o : pas l’original'
+[ "$(md5u "$URL/image.php?f=$RECENTE_REL&t=$BUR&o=0")" != "$orig" ] && ok 'o=0 : version masquée' || ko 'o=0 sert l’original'
+attendre 200 'image corrompue en original' "$URL/image.php?f=$CORROMPUE_REL&t=$BUR&o=1"
+attendre 200 'mask.php'                  "$URL/mask.php?t=$BUR"
+day="$(echo "$RECENTE_REL" | cut -d/ -f1-3 | tr / -)"
+json="$(curl -s "$URL/images.php?t=$BUR&date=$day&from=00:00&to=23:59")"
+echo "$json" | php -r '$d = json_decode(stream_get_contents(STDIN), true);
+    exit(count($d["images"]) === 5 && ($d["sampled"] ?? 0) > 5 && in_array($argv[1], $d["days"], true) ? 0 : 1);' "$day" \
+    && ok 'historique : plage échantillonnée à MAX_IMAGES, jours listés' || ko "historique inattendu : $json"
+curl -s -D - -o /dev/null "$URL/image.php?f=$RECENTE_REL&t=$BUR" | grep -i '^cache-control' | grep -q private \
+    && ok 'Cache-Control private avec jeton' || ko 'Cache-Control non private'
+
+echo "[5] Oublier ce lien"
+curl -s -D - -o /dev/null -b "$J" "$URL/?oublier=1" | grep -qi '^set-cookie: webcam_acces=deleted' \
+    && ok 'cookie effacé' || ko 'cookie non effacé'
+
+echo "[6] Mode public"
+ecrire_config public "$JETONS"
+attendre 200 'page sans jeton'           "$URL/"
+attendre 200 'image récente sans jeton'  "$URL/image.php?f=$RECENTE_REL"
+attendre 404 'image hors fenêtre'        "$URL/image.php?f=$VIEILLE_REL"
+attendre 403 'original sans jeton'       "$URL/image.php?f=$RECENTE_REL&o=1"
+attendre 200 'jeton inconnu = anonyme'   "$URL/images.php?t=1234567890"
+# La plus récente est corrompue (upload en cours) : latest.php se rabat sur la
+# précédente, masquée, plutôt que d'échouer ou de servir l'original.
+attendre 200 'latest.php : repli sur l’image précédente' "$URL/latest.php"
+[ "$(md5u "$URL/image.php?f=$RECENTE_REL")" != "$orig" ] && ok 'anonyme : image masquée' || ko 'ORIGINAL SERVI EN PUBLIC'
+attendre 200 'bureau garde ses droits'   "$URL/image.php?f=$VIEILLE_REL&t=$BUR"
+
+echo "[7] Configuration invalide — refus de démarrer, sans divulguer"
+ecrire_config token "['x' => ['token' => 'court-$ADH', 'history' => 1, 'unmasked' => false, 'admin' => false]]"
+body="$(curl -s "$URL/")"
+c="$(code "$URL/")"
+[ "$c" = 500 ] && echo "$body" | grep -q 'ACCESS_TOKENS' && ok '500 nommant ACCESS_TOKENS' || ko "attendu 500 nommant ACCESS_TOKENS, reçu $c"
+echo "$body" | grep -q "$ADH" && ko 'LE MESSAGE CITE UN JETON' || ok 'le message ne cite pas le jeton'
+sed -i.bak '/^const ACCESS_MODE/d' "$APP/config.php"
+curl -s "$URL/" | grep -q 'ACCESS_MODE : constante absente' && ok 'ACCESS_MODE absent : refus explicite' || ko 'ACCESS_MODE absent accepté'
+
+echo
+if [ "$echec" -eq 0 ]; then
+    echo "Tout passe."
+else
+    echo "Au moins une attente est violée."
+    echo "--- journal php -S ---"; tail -20 "$TMP/srv.log"
+fi
+exit "$echec"
