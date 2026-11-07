@@ -274,6 +274,9 @@ if (ACCESS_MODE !== 'token') {
     align-items: center;
     justify-content: center;
     min-height: 200px;
+    /* Défilement vertical et zoom natifs gardés ; le glissé horizontal est
+       capté pour passer d'une image à l'autre (lecteur). */
+    touch-action: pan-y pinch-zoom;
   }
   .frame img {
     display: block;
@@ -295,6 +298,32 @@ if (ACCESS_MODE !== 'token') {
     font-size: .95rem;
   }
   .frame.error .msg { display: flex; }
+
+  /* Plein écran : bouton en surimpression, image à toute la hauteur.
+     Règles séparées : un sélecteur préfixé inconnu invaliderait toute la liste. */
+  .fs {
+    position: absolute;
+    top: .5rem;
+    right: .5rem;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(0,0,0,.45);
+    color: #fff;
+    cursor: pointer;
+    opacity: .75;
+  }
+  .fs:hover, .fs:focus-visible { opacity: 1; }
+  .fs .ico { width: 24px; height: 24px; }
+  .fs .ico-exit { display: none; }
+  .frame.is-fs .fs .ico-enter { display: none; }
+  .frame.is-fs .fs .ico-exit { display: block; }
+  .frame:fullscreen img { max-height: 100vh; height: 100%; }
+  .frame:-webkit-full-screen img { max-height: 100vh; height: 100%; }
 
   .meta {
     display: flex;
@@ -660,6 +689,10 @@ if (ACCESS_MODE !== 'token') {
     <div class="frame" id="frame">
       <img id="photo" src="latest.php" alt="Image de la webcam">
       <div class="msg" id="msg">Image indisponible pour le moment…</div>
+      <button class="fs" id="fs" type="button" hidden title="Plein écran (F)" aria-label="Plein écran">
+        <svg class="ico ico-enter" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        <svg class="ico ico-exit" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+      </button>
     </div>
     <div class="meta">
       <span class="dot only-live" id="livedot" title="Mise à jour automatique"></span>
@@ -697,12 +730,12 @@ if (ACCESS_MODE !== 'token') {
   <!-- Contrôles du lecteur (Timelapse et Historique) -->
   <div class="controls only-player">
     <div class="row transport">
-      <button class="ctrl" id="tl-prev" title="Image précédente" aria-label="Image précédente"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM18 6v12l-9-6z"/></svg></button>
-      <button class="ctrl play" id="tl-play" title="Lecture / Pause" aria-label="Lecture / Pause">
+      <button class="ctrl" id="tl-prev" title="Image précédente (←)" aria-label="Image précédente"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM18 6v12l-9-6z"/></svg></button>
+      <button class="ctrl play" id="tl-play" title="Lecture / Pause (Espace)" aria-label="Lecture / Pause">
         <svg class="ico ico-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
         <svg class="ico ico-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
       </button>
-      <button class="ctrl" id="tl-next" title="Image suivante" aria-label="Image suivante"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 6v12l9-6z"/></svg></button>
+      <button class="ctrl" id="tl-next" title="Image suivante (→)" aria-label="Image suivante"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 6v12l9-6z"/></svg></button>
       <input class="timeline" id="tl-slider" type="range" min="0" max="0" value="0" step="1">
       <span class="pos" id="tl-counter">0 / 0</span>
     </div>
@@ -717,7 +750,7 @@ if (ACCESS_MODE !== 'token') {
       <button class="speed" id="tl-loop" title="À la fin : rejouer en boucle au lieu de revenir au direct"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Boucle</button>
       <span class="spacer"></span>
       <a class="btn secondary" id="tl-download" href="#" download title="Télécharger l'image affichée"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Image</a>
-      <button class="btn secondary" id="tl-live"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Revenir au direct</button>
+      <button class="btn secondary" id="tl-live" title="Revenir au direct (L)"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Revenir au direct</button>
     </div>
   </div>
 
@@ -1115,6 +1148,92 @@ if (ACCESS_MODE !== 'token') {
   });
   document.getElementById('tl-loop').addEventListener('click', () => setLoop(!loop));
 
+  // ---- Plein écran (sur le cadre image) ----
+  // Bouton caché si l'API manque (Safari iPhone n'a pas le plein écran
+  // d'élément) : mieux vaut pas de bouton qu'un bouton mort.
+  const fsBtn = document.getElementById('fs');
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const fsEnabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  function toggleFullscreen() {
+    if (!fsEnabled) return;
+    if (fsElement()) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      const req = frame.requestFullscreen || frame.webkitRequestFullscreen;
+      // Promesse sous Chrome/Firefox, undefined sous l'ancien WebKit.
+      const p = req.call(frame);
+      if (p && p.catch) p.catch(() => {});
+    }
+  }
+  function onFsChange() {
+    const on = fsElement() === frame;
+    frame.classList.toggle('is-fs', on);
+    fsBtn.title = on ? 'Quitter le plein écran (F)' : 'Plein écran (F)';
+    fsBtn.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran');
+  }
+  if (fsEnabled) {
+    fsBtn.hidden = false;
+    fsBtn.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+  }
+
+  // ---- Raccourcis clavier ----
+  // Espace : lecture/pause, ←/→ : image précédente/suivante (lecteur),
+  // L : retour au direct, F : plein écran. Ignorés dans un champ de saisie
+  // (formulaire Historique, slider qui gère déjà ses flèches) et avec un
+  // modificateur, pour ne pas voler les raccourcis du navigateur.
+  const inPlayer = () => mode() === 'timelapse' || mode() === 'history';
+  function stepBy(d) {
+    if (!inPlayer() || !images.length) return;
+    setPlaying(false);
+    showFrame(idx + d);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
+    switch (e.key) {
+      case ' ':
+        // Même sur un bouton focalisé : sinon Espace recliquerait le dernier
+        // bouton touché (vitesse, boucle…) au lieu de mettre en pause.
+        if (!inPlayer()) return;
+        e.preventDefault();
+        if (images.length > 1) setPlaying(!playing);
+        break;
+      case 'ArrowLeft':  if (inPlayer()) { e.preventDefault(); stepBy(-1); } break;
+      case 'ArrowRight': if (inPlayer()) { e.preventDefault(); stepBy(1); } break;
+      case 'l': case 'L': if (mode() !== 'live') enterLive(); break;
+      case 'f': case 'F': toggleFullscreen(); break;
+    }
+  });
+  // Un bouton s'active sur keyup (Espace) : on l'empêche aussi, sinon le
+  // bouton focalisé serait recliqué en plus de la pause.
+  document.addEventListener('keyup', (e) => {
+    if (e.key === ' ' && inPlayer() && e.target && /^(BUTTON|A)$/.test(e.target.tagName)) {
+      e.preventDefault();
+    }
+  });
+
+  // ---- Glisser au doigt sur l'image (lecteur) ----
+  // Vers la gauche : image suivante ; vers la droite : précédente. Un geste
+  // surtout vertical reste un défilement de page (touch-action: pan-y).
+  let swipe = null;
+  frame.addEventListener('touchstart', (e) => {
+    swipe = (e.touches.length === 1 && inPlayer())
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  frame.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 1) swipe = null; // pincement : pas un glissé
+  }, { passive: true });
+  frame.addEventListener('touchend', (e) => {
+    if (!swipe) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - swipe.x, dy = p.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepBy(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
   // API clipboard absente hors contexte sécurisé (HTTP) et sur vieux
   // navigateurs : on cache le bouton plutôt que de le laisser mort.
   // L'URL reste copiable à la main (user-select: all sur le <code>).
@@ -1159,8 +1278,15 @@ if (ACCESS_MODE !== 'token') {
   // l'image live (rechargée avec son horodatage, les deux vont ensemble),
   // LIST_MS le rattrapage de la liste du timelapse. Chaque timer ne fait rien
   // dans l'autre mode — inutile de solliciter le serveur pour une vue cachée.
-  setInterval(() => { if (mode() === 'live') refreshLive(); }, REFRESH_MS);
-  setInterval(() => { if (mode() === 'timelapse') refreshTimelapseList(); }, LIST_MS);
+  // Onglet caché (mobile en veille, onglet oublié) : aucune requête. Au
+  // retour, mise à jour immédiate plutôt qu'au prochain tick.
+  setInterval(() => { if (!document.hidden && mode() === 'live') refreshLive(); }, REFRESH_MS);
+  setInterval(() => { if (!document.hidden && mode() === 'timelapse') refreshTimelapseList(); }, LIST_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (mode() === 'live') refreshLive();
+    else if (mode() === 'timelapse') refreshTimelapseList();
+  });
   setInterval(tickAgo, 1000);
 })();
 </script>
