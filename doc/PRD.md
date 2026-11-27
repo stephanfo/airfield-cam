@@ -201,3 +201,28 @@ Même masquée, la webcam filme un lieu de passage ; l'original non masqué
 reste une donnée personnelle. À prévoir côté club : information des
 personnes (panneau), rétention courte, liste restreinte de jetons
 `unmasked`, et décision écrite avant tout passage en mode public.
+
+## 8. Pistes d'évolution (non planifiées)
+
+### Réglages modifiables depuis l'interface
+
+Étendre à d'autres réglages ce que l'éditeur fait pour le masque : une page
+réservée au droit `admin` qui enregistre des valeurs dans un fichier de
+`data/`, prioritaire sur `config.php`, sans redéploiement.
+
+| Réglages | Depuis l'interface ? |
+|---|---|
+| Textes (`SITE_TITLE`, `SITE_HEADING`, `SITE_FOOTER`, descriptions), `WINDOW_SECONDS`, `MAX_IMAGES`, `REFRESH_MS`, `LIST_MS`, `BASE_FPS`, `WARN_STALE_S` | Oui, sans risque particulier |
+| `RETENTION_SECONDS` | Avec prudence : la baisser efface des images au ménage suivant, sans retour. Borne basse et confirmation obligatoires ; un jeton `admin` volé pourrait sinon vider l'archive |
+| `ACCESS_MODE`, `ACCESS_TOKENS`, `CORS_ALLOWED_ORIGINS`, `SITE_BASE_URL`, `CAM_PREFIX`, `SITE_TIMEZONE` | Non : clés d'accès, ou réglages dont une erreur casse l'app. Restent dans `config.php` |
+
+Coût : les réglages sont des constantes lues directement à de nombreux
+endroits. Il faudrait la même couche de surcharge que `MASK_ZONES` (valeur
+effective = fichier de `data/` validé, sinon `config.php`, échec fermé sur
+un fichier invalide), une page de réglages, ses contrôles (droit `admin`,
+même origine, JSON) et ses tests.
+
+Non retenu pour l'instant (2026-11-27) : ces valeurs se règlent à
+l'installation et bougent rarement ; modifier `config.php` et le renvoyer
+par FTP suffit. À reconsidérer si un réglage précis change souvent : une
+page limitée à ce réglage-là.
