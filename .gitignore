@@ -37,3 +37,6 @@ Thumbs.db
 /site/public/img/
 /site/public/assets/og.jpg
 /_site
+
+# Identifiants Apache locaux, jamais versionnés
+.htpasswd
