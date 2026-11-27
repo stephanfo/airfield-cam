@@ -216,6 +216,58 @@ l'embarquer (le jeton y serait lisible par tous).
 `config.php` et le dossier `snap/` ne sont pas versionnés : une mise à jour
 consiste à remplacer les fichiers de code sans y toucher.
 
+### Avec le script de déploiement (SFTP)
+
+`tools/deploy.sh` fait cette mise à jour en SFTP (il faut `lftp` en local :
+`brew install lftp`). Les accès vont dans un fichier `.env` à la racine du
+projet, jamais versionné : copier `tools/deploy.env.exemple`, le remplir,
+puis `chmod 600 .env`. Sans mot de passe dans `.env`, le script le demande
+une fois par lancement. La clé de l'hôte doit être connue d'avance : se
+connecter une fois avec `sftp` et vérifier l'empreinte avant d'accepter.
+
+| Commande | Effet |
+|---|---|
+| `tools/deploy.sh` | État du serveur, sans rien modifier : fichiers à jour ou non, données, intrus. |
+| `tools/deploy.sh envoyer` | Contrôles, sauvegarde, envoi des fichiers changés, relecture, vérification en ligne. |
+| `tools/deploy.sh menage` | Propose chaque intrus : copie locale, puis suppression si vous répondez `o`. |
+| `tools/deploy.sh retour` | Remet les fichiers d'avant le dernier envoi (ou `retour AAAAMMJJ-hhmmss`). |
+
+Garanties :
+
+- **Ce qui part** : les PHP et images suivis par git à la racine, et
+  seulement ceux qui diffèrent du serveur. Les images de `brand/` remplacent
+  les placeholders. Ni docs, ni `tools/`, ni `site/`.
+- **Avant l'envoi** : refus si ces fichiers ont des modifications non
+  commitées, question si la branche n'est pas `main`, `php -l`, puis
+  `tools/test-acces.sh` (et `tools/test-htaccess.sh` si `.htaccess` part).
+- **`config.php` et `.htaccess`** ne partent qu'avec votre accord, au cas par
+  cas : le script montre la différence (les jetons de `config.php` sont
+  masqués) ou signale l'absence, puis demande. Non par défaut.
+- **Jamais touchés** : `snap/`, `cache/`, `data/mask.json`.
+- **Envoi** : chaque fichier est écrit sous un nom temporaire puis renommé
+  (pas de PHP à moitié écrit servi), dans l'ordre config → bibliothèques →
+  images → points d'entrée → `.htaccess`, puis relu et comparé octet par
+  octet.
+- **Après l'envoi** : la page doit répondre (200, ou 404 en mode jeton), et
+  `config.php`, `lib*.php`, `.htaccess`, `data/mask.json`, `cache/`, `snap/`
+  doivent être refusés. Sinon le script propose le retour arrière.
+- **Sauvegardes** : les versions du serveur remplacées sont copiées dans
+  `sauvegardes-deploiement/<horodatage>/` (non versionné ; il contient
+  `config.php`, donc les jetons). `journal.tsv` y garde chaque envoi et son
+  commit.
+
+**Intrus** : tout ce qui n'est ni un fichier de l'app, ni un fichier
+d'instance, ni une donnée attendue (image de `snap/` au bon nom, cache,
+`data/mask.json`). Un fichier exécutable (`.php`, `.phtml`, `.sh`…) est
+signalé en **ALERTE**, surtout dans `snap/`, qui ne doit contenir que des
+JPEG de la caméra (voir [SECURITE.md](SECURITE.md)). Un dossier intrus est
+proposé en bloc. Un nom avec espace ou caractère inhabituel est seulement
+signalé : à traiter à la main. `DEPLOY_TOLERER` liste des préfixes à ignorer
+(par défaut `.well-known/`).
+
+Le script se teste sans réseau contre un faux serveur local :
+`tools/test-deploy.sh`.
+
 Après mise à jour, comparer `config.example.php` avec votre `config.php` :
 une constante ajoutée en amont doit être reportée chez vous. À défaut, l'app
 refuse de démarrer avec un message qui **nomme les constantes fautives** — et

@@ -38,6 +38,11 @@ for f in *.php; do php -l "$f"; done
 # Jetons, droits, masque, échec fermé : php -S sur un docroot jetable.
 tools/test-acces.sh
 
+# Déploiement SFTP (lftp ; accès dans .env, non versionné). Sans argument :
+# état seul. envoyer / menage / retour modifient la prod : jamais sans le go
+# explicite de l'utilisateur. Test sans réseau : tools/test-deploy.sh.
+tools/deploy.sh
+
 # .htaccess sur un vrai Apache (docroot jetable, fichiers hostiles dans snap/,
 # nominal + sans mod_headers + sans mod_rewrite). Sortie 0 si tout passe.
 tools/test-htaccess.sh

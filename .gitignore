@@ -43,3 +43,8 @@ Thumbs.db
 
 # Masque enregistré depuis mask.php (voir lib.php) : donnée de l'instance.
 /data/
+
+# Déploiement (tools/deploy.sh) : accès SFTP et copies des fichiers du serveur
+# (config.php compris, donc les jetons). Jamais versionnés.
+/.env
+/sauvegardes-deploiement/
