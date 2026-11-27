@@ -121,7 +121,8 @@ vérifier un jeton PHP. Donc :
 
 Nouveau point d'entrée `mask.php` (droit `admin`, sinon 404), en JS vanilla
 inline. Il affiche la dernière image originale, permet de dessiner, déplacer
-et supprimer des polygones, de choisir opaque ou flou, et propose un aperçu.
+et supprimer des polygones, de choisir opaque ou flou — et pour une zone floue
+son niveau, de léger (1) à très fort (5), 3 par défaut — et propose un aperçu.
 Le bouton **Enregistrer** envoie les zones en POST JSON à `mask.php`, qui les
 valide et les écrit dans `data/mask.json` (fichier temporaire + `rename`).
 Ce fichier, s'il existe, prime sur `PRIVACY_MASK` ; illisible ou invalide, il

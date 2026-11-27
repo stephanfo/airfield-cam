@@ -161,9 +161,12 @@ const ACCESS_TOKENS = [];
  *
  *   'opaque' — zone remplie d'un aplat sombre ; rien ne subsiste.
  *   'blur'   — zone fortement floutée ; on devine le décor, pas les personnes.
+ *              Clé facultative 'level' => 1 (léger) à 5 (très fort), 3 par
+ *              défaut. Même au niveau 1, visages et plaques restent illisibles.
  *
  * Le plus simple pour les définir : l'éditeur visuel `mask.php` (jeton
- * `admin`), qui génère ce bloc à coller ici.
+ * `admin`), qui l'enregistre directement (data/mask.json, prioritaire sur
+ * cette constante) et propose aussi ce bloc à coller ici.
  *
  * Le masque est appliqué côté serveur, une fois par image, puis mis en cache
  * dans `cache/` (à côté de l'app, inscriptible par PHP). Il exige l'extension

@@ -150,6 +150,13 @@ header('Cache-Control: no-store, max-age=0');
       <option value="opaque">Opaque</option>
       <option value="blur">Floue</option>
     </select>
+    <select id="level" hidden aria-label="Niveau de flou de la zone sélectionnée">
+      <option value="1">Flou léger</option>
+      <option value="2">Flou modéré</option>
+      <option value="3">Flou normal</option>
+      <option value="4">Flou fort</option>
+      <option value="5">Flou très fort</option>
+    </select>
     <button id="del" disabled>Supprimer la zone</button>
     <button class="primary" id="save" disabled>Enregistrer</button>
     <button id="server" title="Image telle que les adhérents la reçoivent avec le masque ACTUELLEMENT en service">Masque en service</button>
@@ -161,7 +168,12 @@ header('Cache-Control: no-store, max-age=0');
     <img id="photo" src="latest.php?o=1" alt="Dernière image originale">
     <svg id="svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <filter id="flou" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.2"/></filter>
+        <!-- Aperçu approximatif des niveaux 1 à 5 (le rendu réel est fait par le serveur). -->
+        <filter id="flou1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.5"/></filter>
+        <filter id="flou2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.8"/></filter>
+        <filter id="flou3" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.2"/></filter>
+        <filter id="flou4" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.8"/></filter>
+        <filter id="flou5" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.4"/></filter>
       </defs>
       <g id="layer"></g>
     </svg>
@@ -178,6 +190,7 @@ header('Cache-Control: no-store, max-age=0');
   <ul class="help">
     <li><b>Nouvelle zone</b> : cliquez les sommets un à un, puis <b>Terminer la zone</b> (ou cliquez le premier sommet, ou Entrée). Échap annule.</li>
     <li>Cliquez une zone pour la sélectionner ; faites glisser la zone ou ses sommets pour l'ajuster.</li>
+    <li>Une zone floue a un niveau, de léger à très fort : même léger, le flou rend un visage ou une plaque illisibles.</li>
     <li>Le flou affiché ici est indicatif : le rendu réel est fait par le serveur (« Masque en service » après enregistrement).</li>
     <li>Il faut au moins une zone pour enregistrer : retirer complètement le masque se fait dans <code>config.php</code>, en supprimant <code>data/mask.json</code>.</li>
     <li>Après un déplacement de la caméra, purgez <code>snap/</code> et <code>cache/</code> : voir doc/DEPLOIEMENT.md.</li>
@@ -189,7 +202,9 @@ header('Cache-Control: no-store, max-age=0');
   const NS = 'http://www.w3.org/2000/svg';
   // Masque actuellement en service (config.php), point de départ de l'édition.
   let zones = <?= json_encode(MASK_ZONES, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
-    .map(z => ({ type: z.type, points: z.points.map(p => [Number(p[0]), Number(p[1])]) }));
+    .map(z => ({ type: z.type, level: z.level ?? 3, points: z.points.map(p => [Number(p[0]), Number(p[1])]) }));
+  // Niveau de flou, envoyé seulement s'il diffère du défaut (comme le serveur l'enregistre).
+  const levelOf = (z) => (z.type === 'blur' && z.level !== 3 ? z.level : null);
 
   const stage = document.getElementById('stage');
   const svg = document.getElementById('svg');
@@ -197,6 +212,7 @@ header('Cache-Control: no-store, max-age=0');
   const photo = document.getElementById('photo');
   const out = document.getElementById('out');
   const typeSel = document.getElementById('type');
+  const levelSel = document.getElementById('level');
   const btn = (id) => document.getElementById(id);
   const status = btn('status');
 
@@ -239,7 +255,7 @@ header('Cache-Control: no-store, max-age=0');
         const clip = el('clipPath', { id: 'clip' + i }, g);
         el('polygon', { points: pts(z.points) }, clip);
         el('image', { href: photo.currentSrc || photo.src, x: 0, y: 0, width: 100, height: 100,
-                      preserveAspectRatio: 'none', filter: 'url(#flou)', 'clip-path': `url(#clip${i})` }, g);
+                      preserveAspectRatio: 'none', filter: `url(#flou${z.level})`, 'clip-path': `url(#clip${i})` }, g);
         el('polygon', { points: pts(z.points), fill: 'transparent' }, g);
       } else {
         el('polygon', { points: pts(z.points), fill: 'rgb(32,32,32)' }, g);
@@ -256,6 +272,8 @@ header('Cache-Control: no-store, max-age=0');
     typeSel.disabled = sel < 0;
     btn('del').disabled = sel < 0;
     if (sel >= 0) typeSel.value = zones[sel].type;
+    levelSel.hidden = sel < 0 || zones[sel].type !== 'blur';
+    if (!levelSel.hidden) levelSel.value = String(zones[sel].level);
     btn('add').hidden = !!draft;
     btn('finish').hidden = !draft;
     btn('cancel').hidden = !draft;
@@ -266,7 +284,8 @@ header('Cache-Control: no-store, max-age=0');
 
   function output() {
     const fmt = (v) => String(round(v));
-    const lines = zones.map(z => `    ['type' => '${z.type}', 'points' => [`
+    const lines = zones.map(z => `    ['type' => '${z.type}', `
+      + (levelOf(z) !== null ? `'level' => ${levelOf(z)}, ` : '') + `'points' => [`
       + z.points.map(p => `[${fmt(p[0])}, ${fmt(p[1])}]`).join(', ') + ']],');
     out.value = '// Généré par mask.php — à coller dans config.php à la place de la constante existante.\n'
       + (zones.length ? 'const PRIVACY_MASK = [\n' + lines.join('\n') + '\n];\n' : 'const PRIVACY_MASK = [];\n');
@@ -282,8 +301,9 @@ header('Cache-Control: no-store, max-age=0');
 
   // ---- Enregistrement ----
   const savedMsg = btn('saved');
-  const snapshot = () => JSON.stringify(zones.map(z => ({ type: z.type,
-    points: z.points.map(p => [round(p[0]), round(p[1])]) })));
+  const snapshot = () => JSON.stringify(zones.map(z => Object.assign({ type: z.type },
+    levelOf(z) !== null ? { level: levelOf(z) } : {},
+    { points: z.points.map(p => [round(p[0]), round(p[1])]) })));
   let savedState = snapshot();
   let saving = false;
   async function save() {
@@ -311,7 +331,7 @@ header('Cache-Control: no-store, max-age=0');
 
   function finishDraft() {
     if (draft && draft.length >= 3) {
-      zones.push({ type: 'opaque', points: draft });
+      zones.push({ type: 'opaque', level: 3, points: draft });
       sel = zones.length - 1;
     }
     draft = null;
@@ -367,6 +387,7 @@ header('Cache-Control: no-store, max-age=0');
   btn('cancel').addEventListener('click', () => { draft = null; render(); });
   btn('del').addEventListener('click', () => { if (sel >= 0) { zones.splice(sel, 1); sel = -1; render(); } });
   typeSel.addEventListener('change', () => { if (sel >= 0) { zones[sel].type = typeSel.value; render(); } });
+  levelSel.addEventListener('change', () => { if (sel >= 0) { zones[sel].level = Number(levelSel.value); render(); } });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && draft) { draft = null; render(); }
     else if (e.key === 'Enter' && draft) { finishDraft(); }

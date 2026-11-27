@@ -248,6 +248,8 @@ rétention. Le throttle (1 passage/min) borne ce qu'un anonyme déclenche.
   refusé (on ne retire pas le masque d'un clic). Fichier illisible ou
   invalide → l'app refuse de démarrer, jamais d'images sans masque.
   `data/` est refusé par le `.htaccess`.
+- Niveau de flou réglable (1 à 5) : même le plus léger réduit l'image à
+  1/24 avant de la flouter — le flou reste un masque, pas un adoucissement.
 - Risque accepté : un jeton `admin` volé permet de changer le masque pour
   tous. Il ne peut pas le retirer (masque vide refusé), mais peut le réduire
   à une zone minuscule. Remède : retirer le jeton de `config.php`, supprimer

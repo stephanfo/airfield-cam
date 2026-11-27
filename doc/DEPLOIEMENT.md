@@ -274,7 +274,8 @@ cookie.
 ### Définir le masque
 
 1. Ouvrir `<base>mask.php` avec un jeton `admin`.
-2. Dessiner les zones sur la dernière image originale (opaques ou floues).
+2. Dessiner les zones sur la dernière image originale (opaques ou floues ;
+   pour une zone floue, choisir le niveau de flou).
 3. **Enregistrer** : le masque est écrit dans `data/mask.json` et appliqué
    tout de suite, sans redéploiement. Il prime sur `PRIVACY_MASK`.
    Secours (`data/` non inscriptible) : copier le bloc généré à la place de

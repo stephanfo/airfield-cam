@@ -32,6 +32,16 @@ const MASK_ALGO_VERSION = 1;
 /** Aplat des zones opaques. */
 const MASK_OPAQUE_RGB = [32, 32, 32];
 
+/**
+ * Niveau de flou (clé 'level' d'une zone floue) → réduction appliquée avant
+ * le flou : l'image est ramenée à 1/N de sa taille. Le niveau 3 (défaut)
+ * est le flou d'origine, d'où une empreinte inchangée pour les masques sans
+ * 'level'. Même le niveau 1 réduit à 1/24 : le flou reste un masque, pas un
+ * adoucissement (un visage ou une plaque y restent illisibles).
+ */
+const MASK_BLUR_DIVISORS = [1 => 24, 2 => 40, 3 => 64, 4 => 96, 5 => 128];
+const MASK_BLUR_DEFAULT = 3;
+
 /** Qualité JPEG des images masquées. */
 const MASK_JPEG_QUALITY = 85;
 
@@ -99,14 +109,15 @@ function mask_render(string $srcPath): ?string
             return $flat;
         };
 
-        $blurred = null;
+        $blurred = [];  // une copie floutée par niveau utilisé
         foreach (MASK_ZONES as $zone) {
             if ($zone['type'] === 'blur') {
-                $blurred ??= mask_blurred_copy($img, $w, $h);
-                if ($blurred === null) {
+                $level = $zone['level'] ?? MASK_BLUR_DEFAULT;
+                $blurred[$level] ??= mask_blurred_copy($img, $w, $h, $level);
+                if ($blurred[$level] === null) {
                     return null;
                 }
-                imagesettile($img, $blurred);
+                imagesettile($img, $blurred[$level]);
                 $ok = imagefilledpolygon($img, $px($zone['points']), IMG_COLOR_TILED);
             } else {
                 [$r, $g, $b] = MASK_OPAQUE_RGB;
@@ -129,20 +140,21 @@ function mask_render(string $srcPath): ?string
 }
 
 /**
- * Copie fortement floutée de l'image entière, à la même taille (pour servir
- * de tuile alignée sur l'origine).
+ * Copie floutée de l'image entière, à la même taille (pour servir de tuile
+ * alignée sur l'origine), au niveau demandé (MASK_BLUR_DIVISORS).
  *
- * Deux étages : réduction à 1/64 (le détail disparaît), passage à 1/8 et
+ * Deux étages : réduction à 1/N (le détail disparaît ; N = 64 au niveau 3), passage à 1/8 et
  * flou gaussien (les blocs disparaissent), puis retour à la taille d'origine.
  * Un seul étage laisse une pixellisation visible.
  *
  * @param GdImage $img
  * @return GdImage|null
  */
-function mask_blurred_copy($img, int $w, int $h)
+function mask_blurred_copy($img, int $w, int $h, int $level = MASK_BLUR_DEFAULT)
 {
-    $sw = max(4, intdiv($w, 64));
-    $sh = max(4, intdiv($h, 64));
+    $div = MASK_BLUR_DIVISORS[$level] ?? MASK_BLUR_DIVISORS[MASK_BLUR_DEFAULT];
+    $sw = max(4, intdiv($w, $div));
+    $sh = max(4, intdiv($h, $div));
     $mw = max($sw, intdiv($w, 8));
     $mh = max($sh, intdiv($h, 8));
 
@@ -343,7 +355,19 @@ function mask_normalize(mixed $input): ?array
             }
             $points[] = [round((float)$p[0], 1), round((float)$p[1], 1)];
         }
-        $zones[] = ['type' => $zone['type'] ?? null, 'points' => $points];
+        $out = ['type' => $zone['type'] ?? null, 'points' => $points];
+        // Niveau de flou : zones floues seulement (ignoré sur une zone opaque,
+        // que l'éditeur a pu faire passer de floue à opaque), omis au défaut
+        // pour garder la même empreinte — donc le même cache — qu'avant.
+        if ($out['type'] === 'blur' && array_key_exists('level', $zone)) {
+            if (!is_int($zone['level'])) {
+                return null;
+            }
+            if ($zone['level'] !== MASK_BLUR_DEFAULT) {
+                $out['level'] = $zone['level'];
+            }
+        }
+        $zones[] = $out;
     }
     return config_mask_ok($zones) ? $zones : null;
 }
@@ -353,7 +377,7 @@ function mask_normalize(mixed $input): ?array
  * puis rename) : un lecteur concurrent voit l'ancien masque ou le nouveau,
  * jamais un fichier à moitié écrit — qui arrêterait l'app (échec fermé).
  *
- * @param array<int,array{type:string,points:array}> $zones Déjà normalisé.
+ * @param array<int,array{type:string,points:array,level?:int}> $zones Déjà normalisé.
  */
 function mask_save(array $zones): bool
 {

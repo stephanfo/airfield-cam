@@ -93,7 +93,8 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
   qui prime sur `PRIVACY_MASK` (`MASK_ZONES`, source `MASK_SOURCE`).
   Contrôles : `Sec-Fetch-Site: same-origin` ou `Origin` = hôte, sinon 403 ;
   `Content-Type: application/json`, sinon 403 ; corps > 64 Ko → 413 ;
-  zones invalides ou liste vide (`mask_normalize`, ≤ 32 zones, ≤ 64 points)
+  zones invalides ou liste vide (`mask_normalize`, ≤ 32 zones, ≤ 64 points,
+  `level` entier 1–5 sur une zone floue)
   → 422 ; écriture impossible → 500 ; sinon 200 `{ok, zones}`.
 - Écriture atomique (temporaire + `rename`). Un `data/mask.json` illisible,
   invalide ou vide bloque le démarrage : le supprimer revient à
@@ -128,8 +129,11 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 
 ### Masque de confidentialité (`lib_mask.php`)
 - Rendu GD : aplat `#202020` pour `opaque` ; pour `blur`, une copie de
-  l'image réduite à 1/64, ré-agrandie à 1/8, floutée, puis remise à taille
-  réelle, collée dans le polygone par `imagefilledpolygon(…, IMG_COLOR_TILED)`
+  l'image réduite à 1/N, ré-agrandie à 1/8, floutée, puis remise à taille
+  réelle. N dépend du niveau de la zone (`level`, 1 à 5 → 24, 40, 64, 96,
+  128 ; `MASK_BLUR_DIVISORS`) ; 3 par défaut, omis à l'enregistrement pour
+  garder l'empreinte d'un masque sans niveau. Une copie par niveau utilisé,
+  collée dans le polygone collée dans le polygone par `imagefilledpolygon(…, IMG_COLOR_TILED)`
   — pas de boucle pixel par pixel. ~100 ms en 1080p, **une fois par image**.
 - Ré-encodage JPEG : les métadonnées EXIF de l'original disparaissent, dont
   la vignette embarquée (qui serait une copie non masquée).
