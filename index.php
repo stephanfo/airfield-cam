@@ -490,6 +490,12 @@ if (ACCESS_MODE !== 'token') {
 
   /* --- Outils (masque, éditeur, oubli du lien) --- */
   .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+  /* Mode discret : pour un jeton admin, la page s'ouvre comme celle d'un
+     adhérent ; le lien « Admin » du pied de page révèle ces contrôles. */
+  body:not(.admin-open) .admin-only { display: none !important; }
+  .admin-link { background: none; border: 0; padding: 0; margin-left: .6rem;
+                font: inherit; color: inherit; opacity: .6; cursor: pointer; }
+  .admin-link:hover, .admin-link:focus-visible { opacity: 1; text-decoration: underline; }
   .tools .btn { font-size: .85rem; padding: .45rem .8rem; }
   .tools .btn.on { background: var(--bleu-voile); }
   .api .api-warn { display: block; margin-top: .35rem; font-size: .8rem; }
@@ -681,7 +687,7 @@ if (ACCESS_MODE !== 'token') {
     <button class="tab active" id="tab-live" role="tab"><span class="tabdot" aria-hidden="true"></span>Live</button>
     <button class="tab" id="tab-timelapse" role="tab"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Timelapse (<?= $h($windowLabel) ?>)</button>
 <?php if ($ui['history']): ?>
-    <button class="tab" id="tab-history" role="tab"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></svg>Historique</button>
+    <button class="tab<?= $ui['admin'] ? ' admin-only' : '' ?>" id="tab-history" role="tab"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></svg>Historique</button>
 <?php endif; ?>
   </div>
 
@@ -754,7 +760,7 @@ if (ACCESS_MODE !== 'token') {
     </div>
   </div>
 
-  <div class="api only-live">
+  <div class="api only-live<?= $ui['admin'] ? ' admin-only' : '' ?>">
     <span class="api-label">URL stable de la dernière image (pour applis)
       <span class="api-status" id="copy-status" aria-live="polite"></span></span>
 <?php if ($ui['token'] !== null): ?>
@@ -772,10 +778,10 @@ if (ACCESS_MODE !== 'token') {
 <?php if ($ui['original'] || $ui['admin'] || $ui['forget']): ?>
   <div class="tools">
 <?php if ($ui['original']): ?>
-    <button class="btn secondary" id="mask-toggle" type="button" aria-pressed="false"></button>
+    <button class="btn secondary<?= $ui['admin'] ? ' admin-only' : '' ?>" id="mask-toggle" type="button" aria-pressed="false"></button>
 <?php endif; ?>
 <?php if ($ui['admin']): ?>
-    <a class="btn secondary" href="mask.php">Éditeur de masque</a>
+    <a class="btn secondary admin-only" href="mask.php">Éditeur de masque</a>
 <?php endif; ?>
 <?php if ($ui['forget']): ?>
     <a class="btn secondary" href="?oublier=1" title="Efface l'accès mémorisé sur cet appareil">Oublier ce lien</a>
@@ -784,7 +790,7 @@ if (ACCESS_MODE !== 'token') {
 <?php endif; ?>
 </main>
 
-<footer><?= $h(SITE_FOOTER) ?></footer>
+<footer><?= $h(SITE_FOOTER) ?><?php if ($ui['admin']): ?><button class="admin-link" id="admin-link" type="button" aria-expanded="false">Admin</button><?php endif; ?></footer>
 
 <script>
 (() => {
@@ -859,10 +865,12 @@ if (ACCESS_MODE !== 'token') {
   let emptyLabel = 'Aucune image sur les dernières ' + WINDOW_LABEL;
 
   // --- Masque : original ou version masquée (jetons unmasked/admin) ---
-  // Par défaut l'original ; le choix est mémorisé sur l'appareil. `o` est
-  // toujours explicite dans l'URL, pour qu'une même URL ne désigne jamais
-  // deux contenus différents dans le cache du navigateur.
-  let showMasked = UI.original && loadPref('view-masked') === '1';
+  // Par défaut la vue masquée, comme un adhérent, à chaque ouverture : le
+  // choix n'est PAS mémorisé, pour que la page ne trahisse pas des droits
+  // élevés à qui regarde l'écran. `o` est toujours explicite dans l'URL, pour
+  // qu'une même URL ne désigne jamais deux contenus différents dans le cache
+  // du navigateur.
+  let showMasked = true;
   const oParam = () => UI.original ? (showMasked ? '&o=0' : '&o=1') : '';
   const latestSrc = () => 'latest.php?_=' + Date.now() + oParam();
   const frameSrc = (im) => im.url + oParam();
@@ -1108,11 +1116,32 @@ if (ACCESS_MODE !== 'token') {
   if (maskBtn) {
     maskBtn.addEventListener('click', () => {
       showMasked = !showMasked;
-      savePref('view-masked', showMasked ? '1' : '0');
       renderMaskBtn();
       if (mode() === 'live') refreshLive(); else showFrame(idx);
     });
     renderMaskBtn();
+  }
+
+  // =================== MODE DISCRET (ADMIN) ===================
+  // Les contrôles admin sont cachés à l'ouverture ; le lien « Admin » du pied
+  // de page les révèle. Les refermer rend l'aspect adhérent : vue masquée,
+  // retour au direct si on était dans l'historique. Rien n'est mémorisé.
+  const adminLink = document.getElementById('admin-link');
+  function setAdminOpen(open) {
+    document.body.classList.toggle('admin-open', open);
+    adminLink.setAttribute('aria-expanded', String(open));
+    adminLink.textContent = open ? 'Masquer l\u2019admin' : 'Admin';
+    if (open) return;
+    if (mode() === 'history') enterLive();
+    if (UI.original && !showMasked) {
+      showMasked = true;
+      renderMaskBtn();
+      if (mode() === 'live') refreshLive(); else showFrame(idx);
+    }
+  }
+  if (adminLink) {
+    adminLink.addEventListener('click', () =>
+      setAdminOpen(!document.body.classList.contains('admin-open')));
   }
 
   // Rattrapage timelapse : recharge la liste périodiquement. Si on est à la
@@ -1270,6 +1299,7 @@ if (ACCESS_MODE !== 'token') {
   if (startMode === 'timelapse') {
     enterTimelapse();
   } else if (startMode === 'history' && UI.history) {
+    if (adminLink) setAdminOpen(true);
     enterHistory();
   } else {
     refreshLive();
