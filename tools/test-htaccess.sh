@@ -16,6 +16,7 @@
 #
 # Usage :  tools/test-htaccess.sh          depuis la racine du projet
 #          PORT=9999 tools/test-htaccess.sh
+#          HTACCESS=chemin/variante tools/test-htaccess.sh   (autre fichier)
 #
 # Sortie 0 si tout passe, 1 si une attente est violée, 2 si Apache est absent.
 #
@@ -30,7 +31,7 @@ set -u
 
 PORT="${PORT:-8787}"
 PROJET="$(cd "$(dirname "$0")/.." && pwd)"
-HTACCESS="$PROJET/.htaccess"
+HTACCESS="${HTACCESS:-$PROJET/.htaccess}"   # HTACCESS=.htaccess.prod pour une variante
 
 [ -f "$HTACCESS" ] || { echo "Pas de .htaccess dans $PROJET"; exit 2; }
 
