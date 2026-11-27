@@ -202,11 +202,42 @@ foreach (CONFIG_SPEC as $name => $rule) {
         $configErrors[] = "$name : " . CONFIG_EXPECTED[$rule];
     }
 }
+/**
+ * Fichier du masque enregistré depuis l'éditeur (mask.php). Données, pas
+ * code : jamais servi (refusé par le .htaccess), jamais inclus par PHP.
+ */
+function mask_store_path(): string
+{
+    return __DIR__ . '/data/mask.json';
+}
+
+// Masque en service (MASK_ZONES) : celui enregistré par l'éditeur s'il
+// existe, sinon PRIVACY_MASK. ÉCHEC FERMÉ : un fichier présent mais illisible,
+// invalide ou vide arrête l'app au lieu de retomber sur la config — qui peut
+// être plus permissive, voire vide. Seul config.php peut retirer le masque.
+$maskZones = defined('PRIVACY_MASK') ? PRIVACY_MASK : [];
+$maskSource = 'config';
+if (file_exists(mask_store_path())) {
+    $raw = @file_get_contents(mask_store_path());
+    $data = is_string($raw) ? json_decode($raw, true) : null;
+    if (is_array($data) && $data !== [] && config_mask_ok($data)) {
+        $maskZones = $data;
+        $maskSource = 'data';
+    } else {
+        $configErrors[] = 'data/mask.json : illisible, invalide ou vide'
+            . ' (le supprimer pour revenir à PRIVACY_MASK)';
+    }
+    unset($raw, $data);
+}
+define('MASK_ZONES', $maskZones);
+define('MASK_SOURCE', $maskSource);
+unset($maskZones, $maskSource);
+
 // Masque déclaré mais impossible à appliquer : on refuse de démarrer plutôt
 // que de servir des originaux. Échec fermé, et nommé.
-if (defined('PRIVACY_MASK') && is_array(PRIVACY_MASK) && PRIVACY_MASK !== []
+if (is_array(MASK_ZONES) && MASK_ZONES !== []
     && !(function_exists('imagecreatefromjpeg') && function_exists('imagejpeg'))) {
-    $configErrors[] = 'PRIVACY_MASK : extension PHP GD avec support JPEG requise';
+    $configErrors[] = 'Masque : extension PHP GD avec support JPEG requise';
 }
 if ($configErrors !== []) {
     http_response_code(500);
@@ -521,7 +552,7 @@ function resolve_snap_rel(string $rel): ?array
 function image_url(string $absPath): string
 {
     $q = ['f' => snap_rel($absPath)];
-    if (PRIVACY_MASK !== []) {
+    if (MASK_ZONES !== []) {
         $q['v'] = mask_version();
     }
     return 'image.php?' . http_build_query($q, '', '&', PHP_QUERY_RFC3986);

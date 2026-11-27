@@ -4,7 +4,7 @@
  *
  * Inclus par lib.php ; pas un point d'entrée.
  *
- * Le masque (PRIVACY_MASK) est appliqué côté serveur — jamais dans le
+ * Le masque (MASK_ZONES, voir lib.php) est appliqué côté serveur — jamais dans le
  * navigateur, qui recevrait sinon l'original. Chaque image est masquée une
  * seule fois, à sa première demande (pas de cron), puis gardée dans
  * `cache/<empreinte du masque>/AAAA/MM/JJ/<nom>.jpg`.
@@ -56,7 +56,7 @@ function cache_root(): string
 function mask_version(): string
 {
     static $v = null;
-    return $v ??= substr(hash('sha256', MASK_ALGO_VERSION . '|' . json_encode(PRIVACY_MASK)), 0, 12);
+    return $v ??= substr(hash('sha256', MASK_ALGO_VERSION . '|' . json_encode(MASK_ZONES)), 0, 12);
 }
 
 /**
@@ -100,7 +100,7 @@ function mask_render(string $srcPath): ?string
         };
 
         $blurred = null;
-        foreach (PRIVACY_MASK as $zone) {
+        foreach (MASK_ZONES as $zone) {
             if ($zone['type'] === 'blur') {
                 $blurred ??= mask_blurred_copy($img, $w, $h);
                 if ($blurred === null) {
@@ -269,7 +269,7 @@ function cleanup_cache(): void
     if (!is_dir($root)) {
         return;
     }
-    $current = PRIVACY_MASK === [] ? null : mask_version();
+    $current = MASK_ZONES === [] ? null : mask_version();
     $snap = snap_root();
 
     foreach (scan_dirs($root, '/^[0-9a-f]{12}$/') as $ver) {
@@ -307,4 +307,70 @@ function cleanup_cache(): void
         }
         @rmdir("$root/$ver");
     }
+}
+
+/** Limites d'un masque envoyé par l'éditeur : un masque réel en est loin. */
+const MASK_MAX_ZONES = 32;
+const MASK_MAX_POINTS = 64;
+
+/**
+ * Valide et normalise un masque reçu de l'éditeur : zones reconstruites
+ * (aucune clé étrangère ne passe), coordonnées arrondies au dixième.
+ * null si le masque est invalide, hors limites ou VIDE : depuis le web, on
+ * peut changer le masque, jamais le retirer (voir doc/SECURITE.md).
+ *
+ * @return array<int,array{type:string,points:array<int,array{0:float,1:float}>}>|null
+ */
+function mask_normalize(mixed $input): ?array
+{
+    if (!is_array($input) || $input === [] || count($input) > MASK_MAX_ZONES
+        || array_keys($input) !== range(0, count($input) - 1)) {
+        return null;
+    }
+    $zones = [];
+    foreach ($input as $zone) {
+        if (!is_array($zone) || !is_array($zone['points'] ?? null)
+            || count($zone['points']) > MASK_MAX_POINTS) {
+            return null;
+        }
+        $points = [];
+        foreach ($zone['points'] as $p) {
+            if (!is_array($p) || count($p) !== 2 || !isset($p[0], $p[1])) {
+                return null;
+            }
+            if (!(is_int($p[0]) || is_float($p[0])) || !(is_int($p[1]) || is_float($p[1]))) {
+                return null;
+            }
+            $points[] = [round((float)$p[0], 1), round((float)$p[1], 1)];
+        }
+        $zones[] = ['type' => $zone['type'] ?? null, 'points' => $points];
+    }
+    return config_mask_ok($zones) ? $zones : null;
+}
+
+/**
+ * Enregistre le masque dans data/mask.json, de façon atomique (temporaire
+ * puis rename) : un lecteur concurrent voit l'ancien masque ou le nouveau,
+ * jamais un fichier à moitié écrit — qui arrêterait l'app (échec fermé).
+ *
+ * @param array<int,array{type:string,points:array}> $zones Déjà normalisé.
+ */
+function mask_save(array $zones): bool
+{
+    $path = mask_store_path();
+    $dir = dirname($path);
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+        return false;
+    }
+    $json = json_encode($zones, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION) . "\n";
+    $tmp = $dir . '/.mask.' . bin2hex(random_bytes(4)) . '.tmp';
+    if (@file_put_contents($tmp, $json) !== strlen($json)) {
+        @unlink($tmp);
+        return false;
+    }
+    if (!@rename($tmp, $path)) {
+        @unlink($tmp);
+        return false;
+    }
+    return true;
 }

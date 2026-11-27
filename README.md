@@ -103,7 +103,7 @@ documenté ligne à ligne. Les réglages les plus utiles :
 |---|---|---|
 | `ACCESS_MODE` | `token` | **Obligatoire.** `token` : accès par lien à jeton, 404 sinon ; `public` : ouvert à tous |
 | `ACCESS_TOKENS` | `[]` | Jetons nommés, droits `history` / `unmasked` / `admin` |
-| `PRIVACY_MASK` | `[]` | Zones masquées (opaques ou floues), à dessiner avec `mask.php` |
+| `PRIVACY_MASK` | `[]` | Zones masquées (opaques ou floues), à dessiner avec `mask.php` — un masque enregistré depuis l'éditeur (`data/mask.json`) prime |
 | `CAM_PREFIX` | `cam` | Préfixe des fichiers poussés par la caméra |
 | `SITE_TITLE` | `Webcam` | Titre de la page et de l'onglet |
 | `SITE_BASE_URL` | *(vide)* | URL publique, pour l'aperçu de lien. Vide = pas de balises Open Graph |

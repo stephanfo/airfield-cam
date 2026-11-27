@@ -73,7 +73,9 @@ par git).
   `history`) **et** cleanup paresseux (`cleanup_throttled`, dans lib.php) :
   supprime images au-delà de `RETENTION_SECONDS` + dossiers vides + cache
   obsolète, throttlé à 1 passage/min, lancé **avant** le contrôle d'accès.
-- `mask.php` — éditeur visuel du masque (droit `admin`), n'écrit rien.
+- `mask.php` — éditeur visuel du masque (droit `admin`). Son POST (JSON,
+  même origine) écrit `data/mask.json`, qui prime sur `PRIVACY_MASK` :
+  le code lit toujours `MASK_ZONES`, jamais `PRIVACY_MASK` directement.
 - `config.example.php` — toutes les constantes de l'instance ; `lib.php`
   charge `config.php` s'il existe, sinon ce fichier.
 - `index.php` — page unique, modes Live / Timelapse / Historique pilotés en
@@ -127,8 +129,8 @@ Invariants à ne pas casser :
 
 Le sous-dossier `snap/` est la cible des uploads FTP de la caméra. Le
 `.htaccess` racine (unique) combine : liste blanche PHP
-(`index|latest|images|image|mask.php`), refus **complet** de `snap/` et
-`cache/` (les images passent par `image.php`) + règle rewrite `[F]`
+(`index|latest|images|image|mask.php`), refus **complet** de `snap/`,
+`cache/` et `data/` (les images passent par `image.php`) + règle rewrite `[F]`
 refusant tout PHP — extensions alternatives
 (`.phtml`, `.phar`, `.pht`, `.phpN`) et casse comprises, car le mapping
 handler Apache est insensible à la casse. La règle `[F]` est

@@ -203,7 +203,51 @@ attendre 200 'latest.php : repli sur l’image précédente' "$URL/latest.php"
 [ "$(md5u "$URL/image.php?f=$RECENTE_REL")" != "$orig" ] && ok 'anonyme : image masquée' || ko 'ORIGINAL SERVI EN PUBLIC'
 attendre 200 'bureau garde ses droits'   "$URL/image.php?f=$VIEILLE_REL&t=$BUR"
 
-echo "[7] Configuration invalide — refus de démarrer, sans divulguer"
+echo "[7] Enregistrement du masque depuis l'éditeur (data/mask.json)"
+ecrire_config token "$JETONS"
+TOUT='[{"type":"opaque","points":[[0,0],[100,0],[100,100],[0,100]]}]'
+post() {  # post <corps> <curl args...>
+    local corps="$1"; shift
+    code -X POST --data-binary "$corps" "$@"
+}
+JSONH='Content-Type: application/json'
+SAME='Sec-Fetch-Site: same-origin'
+v_avant="$(curl -s -b "$J" "$URL/images.php" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["images"][0]["url"];')"
+attendre 404 'POST sans droit admin'           -X POST --data-binary "$TOUT" -H "$JSONH" -H "$SAME" -b "$J" "$URL/mask.php"
+c="$(post "$TOUT" -H "$JSONH" -H 'Sec-Fetch-Site: cross-site' "$URL/mask.php?t=$BUR")"
+[ "$c" = 403 ] && ok '403  POST cross-site (CSRF)' || ko "$c  POST cross-site accepté"
+c="$(post "$TOUT" -H "$JSONH" -H 'Origin: https://evil.example' "$URL/mask.php?t=$BUR")"
+[ "$c" = 403 ] && ok '403  POST Origin étrangère' || ko "$c  POST Origin étrangère accepté"
+c="$(post "$TOUT" -H "$JSONH" "$URL/mask.php?t=$BUR")"
+[ "$c" = 403 ] && ok '403  POST sans Origin ni Sec-Fetch-Site' || ko "$c  POST sans origine accepté"
+c="$(post "$TOUT" -H 'Content-Type: text/plain' -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 403 ] && ok '403  POST text/plain (formulaire tiers)' || ko "$c  POST text/plain accepté"
+c="$(post '[]' -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 422 ] && ok '422  masque vide refusé (seul config.php démasque)' || ko "$c  masque vide accepté"
+c="$(post '[{"type":"opaque","points":[[0,0],[150,0],[0,100]]}]' -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 422 ] && ok '422  coordonnée hors 0–100' || ko "$c  coordonnée hors bornes acceptée"
+c="$(post '[{"type":"exec","points":[[0,0],[50,0],[0,50]]}]' -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 422 ] && ok '422  type inconnu' || ko "$c  type inconnu accepté"
+[ ! -e "$APP/data/mask.json" ] && ok 'rien écrit après les refus' || ko 'data/mask.json écrit malgré un refus'
+c="$(post "$TOUT" -H "$JSONH" -H "Origin: $URL" "$URL/mask.php?t=$BUR")"
+[ "$c" = 200 ] && ok '200  POST même Origin (sans Sec-Fetch-Site)' || ko "$c  POST légitime refusé"
+c="$(post "$TOUT" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 200 ] && [ -f "$APP/data/mask.json" ] && ok '200  POST same-origin, data/mask.json écrit' || ko "$c  enregistrement échoué"
+v_apres="$(curl -s -b "$J" "$URL/images.php" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["images"][0]["url"];')"
+[ "$v_avant" != "$v_apres" ] && ok 'empreinte du masque changée dans les URLs' || ko 'URLs inchangées après enregistrement'
+curl -s -b "$J" "$URL/image.php?f=$RECENTE_REL" -o "$TMP/masquee2.jpg"
+php -r '$i = imagecreatefromjpeg($argv[1]); exit((imagecolorat($i, 300, 250) & 0xFF) < 60 ? 0 : 1);' "$TMP/masquee2.jpg" \
+    && ok 'nouveau masque appliqué (image entière opaque)' || ko 'nouveau masque non appliqué'
+echo 'pas du json' > "$APP/data/mask.json"
+c="$(code -b "$J" "$URL/image.php?f=$RECENTE_REL")"
+[ "$c" = 500 ] && curl -s "$URL/" | grep -q 'data/mask.json' && ok '500 nommant data/mask.json si corrompu (échec fermé)' \
+    || ko "$c  data/mask.json corrompu toléré"
+echo '[]' > "$APP/data/mask.json"
+[ "$(code -b "$J" "$URL/image.php?f=$RECENTE_REL")" = 500 ] && ok 'data/mask.json vide : refus (jamais de démasquage)' \
+    || ko 'data/mask.json vide démasque'
+rm -rf "$APP/data"
+
+echo "[8] Configuration invalide — refus de démarrer, sans divulguer"
 ecrire_config token "['x' => ['token' => 'court-$ADH', 'history' => 1, 'unmasked' => false, 'admin' => false]]"
 body="$(curl -s "$URL/")"
 c="$(code "$URL/")"

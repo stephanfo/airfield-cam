@@ -89,6 +89,10 @@ echo hostile > "$APP/snap/shell.php"
 mkdir -p "$APP/cache/0123456789ab/2026/06/11"
 echo jpeg > "$APP/cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg"
 
+# Masque enregistré par l'éditeur : jamais servi (il dévoile les zones masquées).
+mkdir -p "$APP/data"
+echo '[]' > "$APP/data/mask.json"
+
 cat > "$TMP/httpd.conf.in" <<CONF
 ServerName 127.0.0.1
 Listen $PORT
@@ -169,6 +173,8 @@ attentes_nominales() {
     verifier 'snap/2026/06/11/cam_01_20260611193004.jpg' 403 'snap/ : image conforme, servie seulement par image.php'
     verifier 'cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg' 403 'cache/ : image masquée en cache'
     verifier 'cache/'                                 403 'cache/ : listing'
+    verifier 'data/mask.json'                         403 'data/ : masque enregistré'
+    verifier 'data/'                                  403 'data/ : listing'
     verifier 'snap/2026/06/11/index.php'              403 'snap/ : index.php déposé par FTP'
     verifier 'snap/2026/06/11/shell.php'              403 'snap/ : shell.php'
     verifier 'snap/2026/06/11/evil.php.jpg'           403 'snap/ : double extension'

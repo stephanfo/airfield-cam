@@ -77,6 +77,10 @@ RewriteRule ^_?site/ - [F,L]
 # vérifier un jeton ; servir cache/ en statique rouvrirait toute l'archive.
 RewriteRule ^cache(/|$) - [F,L]
 
+# Masque enregistré par l'éditeur (data/mask.json) : donnée interne, jamais
+# servie. Le servir dévoilerait les zones masquées, donc ce qu'on cache.
+RewriteRule ^data(/|$) - [F,L]
+
 # Ancienne adresse de la page : <base>snap/ (favoris, liens partagés). Redirigée
 # vers la page plutôt que refusée — l'ErrorDocument 403 servirait sinon la page
 # sous l'URL snap/, où ses chemins relatifs (snap/AAAA/...) ne résolvent plus.

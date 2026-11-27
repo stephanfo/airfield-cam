@@ -46,7 +46,7 @@ if ($rights['via'] === 'param' && $rights['token'] !== null) {
 }
 // Droits exposés à l'interface. Rien de sensible : ils ne font qu'afficher
 // des contrôles, chaque endpoint revérifie le jeton.
-$canOriginal = PRIVACY_MASK !== [] && ($rights['unmasked'] || $rights['admin']);
+$canOriginal = MASK_ZONES !== [] && ($rights['unmasked'] || $rights['admin']);
 $ui = [
     'history'  => $rights['history'],
     'original' => $canOriginal,

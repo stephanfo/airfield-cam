@@ -3,9 +3,11 @@
  * mask.php — éditeur visuel du masque de confidentialité (droit `admin`).
  *
  * Affiche la dernière image ORIGINALE, permet d'y dessiner des polygones
- * (opaques ou floutés), et génère le bloc `const PRIVACY_MASK = [...]` à
- * coller dans config.php. N'écrit RIEN sur le serveur : la configuration
- * reste un fichier que l'on relit avant de le déployer.
+ * (opaques ou floutés), puis les met en service : POST vers cette même page,
+ * écrit dans data/mask.json, qui prime sur PRIVACY_MASK (voir lib.php).
+ * Un masque vide est refusé : seul config.php peut retirer le masque.
+ * Le bloc `const PRIVACY_MASK = [...]` reste proposé, pour une copie dans
+ * config.php.
  *
  * Sans le droit `admin` : 404, comme une URL inexistante.
  *
@@ -22,6 +24,49 @@ require __DIR__ . '/lib.php';
 $rights = access_require();
 if (!$rights['admin']) {
     access_not_found();
+}
+
+/**
+ * Enregistrement du masque (POST JSON depuis cette page).
+ *
+ * Anti-CSRF : le jeton voyage dans un cookie, qu'un site tiers ferait envoyer
+ * par le navigateur. On exige donc une requête de même origine (Sec-Fetch-Site,
+ * à défaut Origin) ET un corps application/json, qu'un formulaire tiers ne
+ * peut pas produire sans prévol CORS — que rien ici n'autorise.
+ */
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $reply = static function (int $code, array $body): void {
+        http_response_code($code);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, max-age=0');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($body, JSON_UNESCAPED_UNICODE), "\n";
+        exit;
+    };
+    $site = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $sameOrigin = $site !== null
+        ? $site === 'same-origin'
+        : ($origin !== null && $host !== ''
+            && strtolower((string)parse_url($origin, PHP_URL_HOST)
+                . (parse_url($origin, PHP_URL_PORT) !== null ? ':' . parse_url($origin, PHP_URL_PORT) : '')) === $host);
+    $isJson = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0;
+    if (!$sameOrigin || !$isJson) {
+        $reply(403, ['error' => 'Requête refusée (origine ou format).']);
+    }
+    $raw = (string)file_get_contents('php://input', false, null, 0, 65537);
+    if (strlen($raw) > 65536) {
+        $reply(413, ['error' => 'Masque trop volumineux.']);
+    }
+    $zones = mask_normalize(json_decode($raw, true));
+    if ($zones === null) {
+        $reply(422, ['error' => 'Masque invalide ou vide. Pour retirer le masque, passer par config.php.']);
+    }
+    if (!mask_save($zones)) {
+        $reply(500, ['error' => "Écriture impossible : le dossier data/ doit être inscriptible par PHP."]);
+    }
+    $reply(200, ['ok' => true, 'zones' => count($zones)]);
 }
 
 $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -91,8 +136,11 @@ header('Cache-Control: no-store, max-age=0');
 <body>
 <main>
   <h1>Éditeur du masque de confidentialité</h1>
-  <p class="intro">Dessinez les zones à masquer sur la dernière image originale, puis copiez le bloc
-    généré dans <code>config.php</code>. Rien n'est enregistré sur le serveur.</p>
+  <p class="intro">Dessinez les zones à masquer sur la dernière image originale, puis
+    <b>Enregistrer</b> : le masque est aussitôt appliqué à toutes les images servies sans le droit
+    « original ». <?= MASK_SOURCE === 'data'
+        ? 'Masque en service : enregistré depuis cet éditeur.'
+        : 'Masque en service : celui de <code>config.php</code>.' ?></p>
 
   <div class="bar">
     <button class="primary" id="add">Nouvelle zone</button>
@@ -103,6 +151,7 @@ header('Cache-Control: no-store, max-age=0');
       <option value="blur">Floue</option>
     </select>
     <button id="del" disabled>Supprimer la zone</button>
+    <button class="primary" id="save" disabled>Enregistrer</button>
     <button id="server" title="Image telle que les adhérents la reçoivent avec le masque ACTUELLEMENT en service">Masque en service</button>
     <a class="btn" href="./">Retour à la webcam</a>
     <span class="status" id="status"></span>
@@ -118,13 +167,19 @@ header('Cache-Control: no-store, max-age=0');
     </svg>
   </div>
 
-  <textarea id="out" readonly spellcheck="false" aria-label="Bloc à coller dans config.php"></textarea>
-  <div class="bar"><button id="copy">Copier le bloc</button><span class="status" id="copied"></span></div>
+  <p class="status" id="saved" role="status"></p>
+
+  <details>
+    <summary class="status">Bloc pour <code>config.php</code> (copie de secours)</summary>
+    <textarea id="out" readonly spellcheck="false" aria-label="Bloc à coller dans config.php"></textarea>
+    <div class="bar"><button id="copy">Copier le bloc</button><span class="status" id="copied"></span></div>
+  </details>
 
   <ul class="help">
     <li><b>Nouvelle zone</b> : cliquez les sommets un à un, puis <b>Terminer la zone</b> (ou cliquez le premier sommet, ou Entrée). Échap annule.</li>
     <li>Cliquez une zone pour la sélectionner ; faites glisser la zone ou ses sommets pour l'ajuster.</li>
-    <li>Le flou affiché ici est indicatif : le rendu réel est fait par le serveur (« Masque en service » après déploiement).</li>
+    <li>Le flou affiché ici est indicatif : le rendu réel est fait par le serveur (« Masque en service » après enregistrement).</li>
+    <li>Il faut au moins une zone pour enregistrer : retirer complètement le masque se fait dans <code>config.php</code>, en supprimant <code>data/mask.json</code>.</li>
     <li>Après un déplacement de la caméra, purgez <code>snap/</code> et <code>cache/</code> : voir doc/DEPLOIEMENT.md.</li>
   </ul>
 </main>
@@ -133,7 +188,7 @@ header('Cache-Control: no-store, max-age=0');
   "use strict";
   const NS = 'http://www.w3.org/2000/svg';
   // Masque actuellement en service (config.php), point de départ de l'édition.
-  let zones = <?= json_encode(PRIVACY_MASK, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+  let zones = <?= json_encode(MASK_ZONES, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
     .map(z => ({ type: z.type, points: z.points.map(p => [Number(p[0]), Number(p[1])]) }));
 
   const stage = document.getElementById('stage');
@@ -216,7 +271,43 @@ header('Cache-Control: no-store, max-age=0');
     out.value = '// Généré par mask.php — à coller dans config.php à la place de la constante existante.\n'
       + (zones.length ? 'const PRIVACY_MASK = [\n' + lines.join('\n') + '\n];\n' : 'const PRIVACY_MASK = [];\n');
     status.textContent = zones.length + (zones.length > 1 ? ' zones' : ' zone');
+    const dirty = snapshot() !== savedState;
+    btn('save').disabled = saving || !!draft || !zones.length || !dirty;
+    btn('save').title = !zones.length ? 'Au moins une zone : retirer le masque se fait dans config.php' : '';
+    // Un message d'échec reste affiché jusqu'au prochain essai.
+    const PENDING = 'Modifications non enregistrées.';
+    if (dirty && !saving && !savedMsg.textContent.startsWith('Échec')) savedMsg.textContent = PENDING;
+    else if (!dirty && savedMsg.textContent === PENDING) savedMsg.textContent = '';
   }
+
+  // ---- Enregistrement ----
+  const savedMsg = btn('saved');
+  const snapshot = () => JSON.stringify(zones.map(z => ({ type: z.type,
+    points: z.points.map(p => [round(p[0]), round(p[1])]) })));
+  let savedState = snapshot();
+  let saving = false;
+  async function save() {
+    const body = snapshot();
+    saving = true;
+    savedMsg.textContent = 'Enregistrement…';
+    render();
+    try {
+      // location.href garde un éventuel ?t= : la page peut être ouverte sans cookie.
+      const r = await fetch(location.href, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ('Erreur ' + r.status));
+      savedState = body;
+      savedMsg.textContent = 'Masque enregistré et en service ✓';
+      if (serverView) photo.src = 'latest.php?o=0&_=' + Date.now();
+    } catch (e) {
+      savedMsg.textContent = 'Échec : ' + e.message;
+    } finally {
+      saving = false;
+      render();
+    }
+  }
+  window.addEventListener('beforeunload', (e) => { if (snapshot() !== savedState) e.preventDefault(); });
 
   function finishDraft() {
     if (draft && draft.length >= 3) {
@@ -292,6 +383,7 @@ header('Cache-Control: no-store, max-age=0');
     layer.style.display = serverView ? 'none' : '';
   }
   btn('server').addEventListener('click', toggleServer);
+  btn('save').addEventListener('click', save);
 
   const copied = btn('copied');
   btn('copy').addEventListener('click', async () => {

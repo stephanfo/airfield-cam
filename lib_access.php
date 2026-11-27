@@ -261,7 +261,7 @@ function access_can_see_ts(array $rights, int $ts): bool
  */
 function access_wants_original(array $rights): bool
 {
-    if (PRIVACY_MASK === []) {
+    if (MASK_ZONES === []) {
         return true;
     }
     $may = $rights['unmasked'] || $rights['admin'];

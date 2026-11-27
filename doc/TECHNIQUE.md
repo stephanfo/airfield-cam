@@ -87,9 +87,17 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 - Cache navigateur long (`immutable`), `private` dès qu'un jeton est en jeu.
 
 ### `mask.php` — éditeur du masque (droit `admin`)
-- Affiche la dernière image originale, on y dessine des polygones, il génère
-  le bloc `PRIVACY_MASK` à coller dans `config.php`. **N'écrit rien** sur le
-  serveur. Sans le droit : 404.
+- Affiche la dernière image originale, on y dessine des polygones. Sans le
+  droit : 404.
+- `POST` (JSON, même origine) : enregistre les zones dans `data/mask.json`,
+  qui prime sur `PRIVACY_MASK` (`MASK_ZONES`, source `MASK_SOURCE`).
+  Contrôles : `Sec-Fetch-Site: same-origin` ou `Origin` = hôte, sinon 403 ;
+  `Content-Type: application/json`, sinon 403 ; corps > 64 Ko → 413 ;
+  zones invalides ou liste vide (`mask_normalize`, ≤ 32 zones, ≤ 64 points)
+  → 422 ; écriture impossible → 500 ; sinon 200 `{ok, zones}`.
+- Écriture atomique (temporaire + `rename`). Un `data/mask.json` illisible,
+  invalide ou vide bloque le démarrage : le supprimer revient à
+  `PRIVACY_MASK`. Le bloc de config reste proposé en copie de secours.
 
 ### `images.php` — endpoint JSON
 - Scanne la fenêtre de la dernière heure (ou, avec le droit `history`, une
@@ -287,7 +295,8 @@ serveur (`now`) corrigée du décalage d'horloge client, pas l'horloge locale.
   direct, images conformes comprises : elles passent par `image.php`. Les
   fichiers hostiles (`index.php`, `evil.php.jpg`…) sont refusés par
   construction. **`cache/`** (images masquées) l'est aussi : le servir en
-  statique rouvrirait toute l'archive sans jeton.
+  statique rouvrirait toute l'archive sans jeton. Et **`data/`** (masque
+  enregistré) : le servir dévoilerait ce que le masque cache.
 - Une règle rewrite `[F]` générique refuse en plus tout `.php` hors des
   points d'entrée, y compris un fichier nommé `index.php` que la liste
   blanche accepterait par nom (`FilesMatch` matche le nom, pas le chemin).

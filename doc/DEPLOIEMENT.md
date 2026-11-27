@@ -32,6 +32,10 @@ pour un sous-dossier, `/` pour une installation à la racine du domaine.
 - [ ] Dossier `cache/` (à côté de l'app) inscriptible par le serveur web. Il
       est créé à la première image masquée ; s'il ne peut pas l'être, l'app
       masque à chaque requête (plus de CPU, aucune fuite).
+- [ ] Dossier `data/` (à côté de l'app) créable ou inscriptible par le
+      serveur web : l'éditeur y enregistre le masque (`data/mask.json`).
+      Sinon « Enregistrer » échoue en le disant ; le bloc `PRIVACY_MASK`
+      reste utilisable à la main.
 - [ ] Assets remplacés si vous ne gardez pas les placeholders
       (`logo.png`, `favicon.png`, `apple-touch-icon.png`, `og-image.jpg`).
 - [ ] Caméra configurée : envoi FTP vers `snap/`, création des
@@ -98,6 +102,7 @@ docroot jetable.
 - [ ] `GET <base>snap/AAAA/MM/JJ/<une image réelle>.jpg` → **403** : plus
       rien n'est servi en direct depuis `snap/`, images comprises
 - [ ] `GET <base>cache/` et une image sous `cache/…` → **403**
+- [ ] `GET <base>data/mask.json` → **403**
 - [ ] `GET <base>lib_access.php`, `<base>lib_mask.php` → **403**
 - [ ] `GET <base>snap/` → **301** vers `<base>` (ancienne adresse de la page)
 
@@ -270,13 +275,20 @@ cookie.
 
 1. Ouvrir `<base>mask.php` avec un jeton `admin`.
 2. Dessiner les zones sur la dernière image originale (opaques ou floues).
-3. Copier le bloc généré à la place de `const PRIVACY_MASK = [...]` dans
-   `config.php`, déployer.
+3. **Enregistrer** : le masque est écrit dans `data/mask.json` et appliqué
+   tout de suite, sans redéploiement. Il prime sur `PRIVACY_MASK`.
+   Secours (`data/` non inscriptible) : copier le bloc généré à la place de
+   `const PRIVACY_MASK = [...]` dans `config.php`, déployer.
 4. « Masque en service » dans l'éditeur, ou la page avec un jeton
    adhérent : vérifier le rendu réel.
 
 Changer le masque invalide le cache seul (nouvelle empreinte) ; l'ancien
 dossier de `cache/` est purgé au passage suivant du ménage.
+
+Retirer le masque : supprimer `data/mask.json` et mettre
+`PRIVACY_MASK = []` dans `config.php` (l'éditeur refuse d'enregistrer un
+masque vide). Un `data/mask.json` corrompu bloque l'app en le disant : le
+supprimer revient à `PRIVACY_MASK`.
 
 ### Après un déplacement de la caméra
 
@@ -287,7 +299,7 @@ couvre pas.
    sans jeton le temps de l'opération).
 2. Vider `snap/` (garder le dossier lui-même) et `cache/`.
 3. Repositionner la caméra, la relancer, attendre une image.
-4. Redessiner le masque (`mask.php`), le déployer, vérifier avec un jeton
+4. Redessiner le masque (`mask.php`), l'enregistrer, vérifier avec un jeton
    adhérent.
 
 ### Ce que le masque ne couvre pas

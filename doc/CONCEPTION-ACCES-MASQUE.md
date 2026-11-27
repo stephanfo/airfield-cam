@@ -34,7 +34,7 @@ tous. Le site webcam devient le seul point d'accès.
 | Interface | Bascule masqué/original (jeton `unmasked`), téléchargement de l'image affichée dans tous les modes, « Oublier ce lien », lien vers l'éditeur (admin). |
 | Cookie / jetons | Cookie 1 an ; jetons en clair dans `config.php`. |
 | Durée historique | Toute la rétention (`RETENTION_SECONDS`). Par défaut, elle vaut la fenêtre timelapse, pour que l'option ne se devine pas. *(Ton instance : 24 h.)* |
-| Éditeur de masque | Page visuelle réservée au droit `admin`. On y dessine les zones sur la dernière image originale, et elle **génère le bloc de config** à coller dans `config.php`. Rien n'est écrit sur le serveur. |
+| Éditeur de masque | Page visuelle réservée au droit `admin`. On y dessine les zones sur la dernière image originale, et le bouton **Enregistrer** le met en service (`data/mask.json`, prioritaire sur `PRIVACY_MASK`). Le bloc de config reste proposé en copie de secours. |
 
 ## Configuration (esquisse)
 
@@ -122,7 +122,15 @@ vérifier un jeton PHP. Donc :
 Nouveau point d'entrée `mask.php` (droit `admin`, sinon 404), en JS vanilla
 inline. Il affiche la dernière image originale, permet de dessiner, déplacer
 et supprimer des polygones, de choisir opaque ou flou, et propose un aperçu.
-Il produit le bloc `PRIVACY_MASK` à copier. Aucune écriture sur le serveur.
+Le bouton **Enregistrer** envoie les zones en POST JSON à `mask.php`, qui les
+valide et les écrit dans `data/mask.json` (fichier temporaire + `rename`).
+Ce fichier, s'il existe, prime sur `PRIVACY_MASK` ; illisible ou invalide, il
+bloque le démarrage (échec fermé). Un masque vide est refusé : retirer le
+masque passe par `config.php` et la suppression de `data/mask.json`. Le bloc
+`PRIVACY_MASK` reste affiché en copie de secours.
+
+*Révision : la première version n'écrivait rien sur le serveur et imposait de
+copier le bloc dans `config.php` à la main.*
 
 ## Impacts
 

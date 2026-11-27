@@ -241,6 +241,17 @@ rétention. Le throttle (1 passage/min) borne ce qu'un anonyme déclenche.
   GD) → 503, jamais l'original. Masque configuré sans GD → refus de
   démarrer. Un `cache/` non inscriptible coûte du CPU, pas une fuite.
 - Le ré-encodage retire l'EXIF, donc la vignette embarquée de l'original.
+- Masque enregistré depuis l'éditeur (`data/mask.json`) : droit `admin`
+  exigé, requête même origine (`Sec-Fetch-Site`, sinon `Origin`) et
+  `Content-Type: application/json` — un formulaire d'un autre site ne peut
+  pas l'envoyer. Zones revalidées et bornées côté serveur ; masque vide
+  refusé (on ne retire pas le masque d'un clic). Fichier illisible ou
+  invalide → l'app refuse de démarrer, jamais d'images sans masque.
+  `data/` est refusé par le `.htaccess`.
+- Risque accepté : un jeton `admin` volé permet de changer le masque pour
+  tous. Il ne peut pas le retirer (masque vide refusé), mais peut le réduire
+  à une zone minuscule. Remède : retirer le jeton de `config.php`, supprimer
+  `data/mask.json`.
 - Hors périmètre : l'original existe sur l'hébergement pendant la rétention
   et transite en FTP. Si cela ne convient pas, masque natif de la caméra.
 
@@ -248,5 +259,5 @@ rétention. Le throttle (1 passage/min) borne ce qu'un anonyme déclenche.
 
 `tools/test-acces.sh` (droits, 404, cookie, masque rendu, échec fermé,
 entrées hostiles, mode public, config invalide) et
-`tools/test-htaccess.sh` (fermeture de `snap/` et `cache/`, nouveaux
+`tools/test-htaccess.sh` (fermeture de `snap/`, `cache/` et `data/`, nouveaux
 points d'entrée).
