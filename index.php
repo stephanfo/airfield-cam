@@ -1102,7 +1102,7 @@ if (ACCESS_MODE !== 'token') {
     dlFrame.href = frameSrc(im);
     dlFrame.download = fileName(im.ts);
     stamp.textContent = fmt(im.ts);
-    document.getElementById('pos').textContent = `image ${idx + 1}/${images.length}`;
+    posText();
     document.getElementById('tl-counter').textContent = `${idx + 1} / ${images.length}`;
     const slider = document.getElementById('tl-slider');
     slider.max = String(images.length - 1);
@@ -1110,11 +1110,47 @@ if (ACCESS_MODE !== 'token') {
     if (UI.history) drawCursor();
   }
 
+  // --- Préchargement : la lecture n'avance que sur des images prêtes ---
+  // Changer photo.src annule le chargement en cours : si le serveur masque
+  // moins vite que la cadence, chaque image serait abandonnée avant d'arriver
+  // et l'écran se figerait. On charge donc quelques images d'avance en
+  // parallèle (objets Image hors DOM) et un tic du minuteur dont l'image
+  // suivante n'est pas prête ne fait rien : la lecture ralentit au lieu de
+  // sauter. Une image en erreur compte comme prête (l'écran le signale).
+  const PRELOAD_AHEAD = 4;
+  const PRELOAD_KEEP  = 48;   // entrées gardées (le cache HTTP fait le reste)
+  const preloads = new Map(); // url -> { img, done }
+  function want(url) {
+    let e = preloads.get(url);
+    if (!e) {
+      const img = new Image();
+      e = { img, done: false };
+      img.onload = img.onerror = () => { e.done = true; };
+      img.src = url;
+      preloads.set(url, e);
+      if (preloads.size > PRELOAD_KEEP) preloads.delete(preloads.keys().next().value);
+    }
+    return e;
+  }
+  function preloadFrom(i) {
+    for (let k = 0; k < PRELOAD_AHEAD && images.length; k++) {
+      let j = i + k;
+      if (j >= images.length) { if (!loop) break; j %= images.length; }
+      want(frameSrc(images[j]));
+    }
+  }
+  function posText(waiting = false) {
+    document.getElementById('pos').textContent = images.length
+      ? `image ${idx + 1}/${images.length}` + (waiting ? ' · chargement…' : '') : '';
+  }
+
   function setPlaying(on) {
     playing = on;
     document.getElementById('tl-play').classList.toggle('playing', on);
     if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    posText();
     if (on) {
+      preloadFrom(idx + 1);
       // Plancher 30 ms (~33 img/s) : laisse passer ×8 (BASE_FPS 4 → 32 img/s)
       // sans le brider, tout en bornant la charge navigateur.
       const period = Math.max(30, 1000 / (BASE_FPS * speed));
@@ -1125,13 +1161,19 @@ if (ACCESS_MODE !== 'token') {
   // Avance auto ; à la fin → boucle si activée, sinon bascule en mode Live
   // (en historique : simple arrêt, la plage choisie reste à l'écran).
   function stepAuto() {
-    if (idx >= images.length - 1) {
-      if (loop && images.length > 1) { showFrame(0); return; }
-      setPlaying(false);
-      if (mode() !== 'history') enterLive();
-      return;
+    let next = idx + 1;
+    if (next >= images.length) {
+      if (!(loop && images.length > 1)) {
+        setPlaying(false);
+        if (mode() !== 'history') enterLive();
+        return;
+      }
+      next = 0;
     }
-    showFrame(idx + 1);
+    const ready = want(frameSrc(images[next])).done;
+    preloadFrom(next);
+    if (!ready) { posText(true); return; }   // on attend l'image, sans sauter
+    showFrame(next);
   }
 
   function setSpeed(x) {
