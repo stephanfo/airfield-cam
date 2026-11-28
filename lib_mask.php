@@ -33,13 +33,22 @@ const MASK_ALGO_VERSION = 1;
 const MASK_OPAQUE_RGB = [32, 32, 32];
 
 /**
- * Niveau de flou (clé 'level' d'une zone floue) → réduction appliquée avant
- * le flou : l'image est ramenée à 1/N de sa taille. Le niveau 3 (défaut)
- * est le flou d'origine, d'où une empreinte inchangée pour les masques sans
- * 'level'. Même le niveau 1 réduit à 1/24 : le flou reste un masque, pas un
- * adoucissement (un visage ou une plaque y restent illisibles).
+ * Niveau de flou (clé 'level' d'une zone floue) → [N, M, passes] : l'image
+ * est ramenée à 1/N de sa taille, ré-agrandie à 1/M, floutée `passes` fois.
+ * Le niveau 3 (défaut) est le flou d'origine, d'où une empreinte inchangée
+ * pour les masques sans 'level'. Les niveaux 1 à 5 masquent : visages et
+ * plaques y restent illisibles.
+ * Les niveaux 0, -1 et -2 (très léger, minimal, adoucissement) ont été ajoutés
+ * en dessous, sans renuméroter les masques déjà enregistrés. Ils allègent
+ * aussi l'étage intermédiaire (1/4, moins de passes) : à 1/8 et 6 passes,
+ * réduire N seul ne changeait presque rien. Ils ne masquent plus vraiment :
+ * un grand texte ou un visage proches de la caméra peuvent redevenir
+ * lisibles, dès le niveau -1 et nettement au niveau -2.
  */
-const MASK_BLUR_DIVISORS = [1 => 24, 2 => 40, 3 => 64, 4 => 96, 5 => 128];
+const MASK_BLUR_LEVELS = [
+    -2 => [8, 4, 1], -1 => [12, 4, 2], 0 => [16, 4, 3],
+    1 => [24, 8, 6], 2 => [40, 8, 6], 3 => [64, 8, 6], 4 => [96, 8, 6], 5 => [128, 8, 6],
+];
 const MASK_BLUR_DEFAULT = 3;
 
 /** Qualité JPEG des images masquées. */
@@ -141,10 +150,11 @@ function mask_render(string $srcPath): ?string
 
 /**
  * Copie floutée de l'image entière, à la même taille (pour servir de tuile
- * alignée sur l'origine), au niveau demandé (MASK_BLUR_DIVISORS).
+ * alignée sur l'origine), au niveau demandé (MASK_BLUR_LEVELS).
  *
- * Deux étages : réduction à 1/N (le détail disparaît ; N = 64 au niveau 3), passage à 1/8 et
- * flou gaussien (les blocs disparaissent), puis retour à la taille d'origine.
+ * Deux étages : réduction à 1/N (le détail disparaît ; N = 64 au niveau 3), passage à 1/M
+ * (1/8 au niveau 3) et flou gaussien (les blocs disparaissent), puis retour à la taille
+ * d'origine.
  * Un seul étage laisse une pixellisation visible.
  *
  * @param GdImage $img
@@ -152,11 +162,11 @@ function mask_render(string $srcPath): ?string
  */
 function mask_blurred_copy($img, int $w, int $h, int $level = MASK_BLUR_DEFAULT)
 {
-    $div = MASK_BLUR_DIVISORS[$level] ?? MASK_BLUR_DIVISORS[MASK_BLUR_DEFAULT];
+    [$div, $midDiv, $passes] = MASK_BLUR_LEVELS[$level] ?? MASK_BLUR_LEVELS[MASK_BLUR_DEFAULT];
     $sw = max(4, intdiv($w, $div));
     $sh = max(4, intdiv($h, $div));
-    $mw = max($sw, intdiv($w, 8));
-    $mh = max($sh, intdiv($h, 8));
+    $mw = max($sw, intdiv($w, $midDiv));
+    $mh = max($sh, intdiv($h, $midDiv));
 
     $small = imagecreatetruecolor($sw, $sh);
     $mid   = imagecreatetruecolor($mw, $mh);
@@ -166,7 +176,7 @@ function mask_blurred_copy($img, int $w, int $h, int $level = MASK_BLUR_DEFAULT)
     }
     imagecopyresampled($small, $img, 0, 0, 0, 0, $sw, $sh, $w, $h);
     imagecopyresampled($mid, $small, 0, 0, 0, 0, $mw, $mh, $sw, $sh);
-    for ($i = 0; $i < 6; $i++) {
+    for ($i = 0; $i < $passes; $i++) {
         imagefilter($mid, IMG_FILTER_GAUSSIAN_BLUR);
     }
     imagecopyresampled($full, $mid, 0, 0, 0, 0, $w, $h, $mw, $mh);

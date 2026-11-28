@@ -250,6 +250,11 @@ rétention. Le throttle (1 passage/min) borne ce qu'un anonyme déclenche.
   `data/` est refusé par le `.htaccess`.
 - Niveau de flou réglable (1 à 5) : même le plus léger réduit l'image à
   1/24 avant de la flouter — le flou reste un masque, pas un adoucissement.
+- Niveaux 0, −1, −2 (très léger, minimal, adoucissement), ajoutés pour le
+  décor : ils ne garantissent plus l'illisibilité. Un grand texte ou un
+  visage proches de la caméra peuvent redevenir lisibles (dès −1, nettement
+  à −2). Choix de l'administrateur, signalé dans l'éditeur ; à ne pas
+  utiliser sur une zone de passage.
 - Risque accepté : un jeton `admin` volé permet de changer le masque pour
   tous. Il ne peut pas le retirer (masque vide refusé), mais peut le réduire
   à une zone minuscule. Remède : retirer le jeton de `config.php`, supprimer

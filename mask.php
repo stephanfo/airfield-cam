@@ -127,6 +127,9 @@ header('Cache-Control: no-store, max-age=0');
       <option value="blur">Floue</option>
     </select>
     <select id="level" hidden aria-label="Niveau de flou de la zone sélectionnée">
+      <option value="-2">Adoucissement (ne masque pas)</option>
+      <option value="-1">Flou minimal</option>
+      <option value="0">Flou très léger</option>
       <option value="1">Flou léger</option>
       <option value="2">Flou modéré</option>
       <option value="3">Flou normal</option>
@@ -152,7 +155,10 @@ header('Cache-Control: no-store, max-age=0');
     <img id="photo" src="latest.php?o=1" alt="Dernière image originale">
     <svg id="svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <!-- Aperçu approximatif des niveaux 1 à 5 (le rendu réel est fait par le serveur). -->
+        <!-- Aperçu approximatif des niveaux -2 à 5 (le rendu réel est fait par le serveur). -->
+        <filter id="flou-2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.12"/></filter>
+        <filter id="flou-1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.2"/></filter>
+        <filter id="flou0" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.3"/></filter>
         <filter id="flou1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.5"/></filter>
         <filter id="flou2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.8"/></filter>
         <filter id="flou3" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.2"/></filter>
@@ -174,7 +180,7 @@ header('Cache-Control: no-store, max-age=0');
   <ul class="help">
     <li><b>Nouvelle zone</b> : cliquez les sommets un à un, puis <b>Terminer la zone</b> (ou cliquez le premier sommet, ou Entrée). Échap annule.</li>
     <li>Cliquez une zone pour la sélectionner ; faites glisser la zone ou ses sommets pour l'ajuster. Double-cliquez un bord pour y ajouter un sommet, un sommet pour le retirer (3 au moins).</li>
-    <li>Une zone floue a un niveau, de léger à très fort : même léger, le flou rend un visage ou une plaque illisibles.</li>
+    <li>Une zone floue a un niveau, de léger à très fort : même léger, le flou rend un visage ou une plaque illisibles. Les niveaux très léger, minimal et adoucissement, pour le décor, ne le garantissent plus : un texte ou un visage proches de la caméra peuvent y redevenir lisibles.</li>
     <li>Le flou affiché ici est indicatif : le rendu réel est fait par le serveur (« Masque en service » après enregistrement).</li>
     <li>Il faut au moins une zone pour enregistrer : retirer complètement le masque se fait dans <code>config.php</code>, en supprimant <code>data/mask.json</code>.</li>
     <li>Après un déplacement de la caméra, purgez <code>snap/</code> et <code>cache/</code> : voir doc/DEPLOIEMENT.md.</li>

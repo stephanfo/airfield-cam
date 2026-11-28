@@ -163,6 +163,8 @@ const ACCESS_TOKENS = [];
  *   'blur'   — zone fortement floutée ; on devine le décor, pas les personnes.
  *              Clé facultative 'level' => 1 (léger) à 5 (très fort), 3 par
  *              défaut. Même au niveau 1, visages et plaques restent illisibles.
+ *              En dessous, 0 (très léger), -1 (minimal) et -2 (adoucissement)
+ *              ne le garantissent plus : à réserver au décor.
  *
  * Le plus simple pour les définir : l'éditeur visuel `mask.php` (jeton
  * `admin`), qui l'enregistre directement (data/mask.json, prioritaire sur
