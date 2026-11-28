@@ -77,7 +77,7 @@ le lien à jeton dans le navigateur, qui dépose le cookie).
 Dans une fenêtre de navigation privée, **sans** jeton :
 
 - [ ] `GET <base>`, `<base>latest.jpg`, `<base>images.php`,
-      `<base>mask.php` → **404**, page générique.
+      `<base>mask.php`, `<base>reperes.php` → **404**, page générique.
 - [ ] `GET <base>?t=nimportequoi` → **404**.
 - [ ] Avec un jeton adhérent : l'image est masquée ; `latest.jpg?t=…&o=1` →
       **403** ; l'onglet Historique n'apparaît pas.
@@ -102,8 +102,8 @@ docroot jetable.
 - [ ] `GET <base>snap/AAAA/MM/JJ/<une image réelle>.jpg` → **403** : plus
       rien n'est servi en direct depuis `snap/`, images comprises
 - [ ] `GET <base>cache/` et une image sous `cache/…` → **403**
-- [ ] `GET <base>data/mask.json` → **403**
-- [ ] `GET <base>lib_access.php`, `<base>lib_mask.php` → **403**
+- [ ] `GET <base>data/mask.json`, `<base>data/reperes.json` → **403**
+- [ ] `GET <base>lib_access.php`, `<base>lib_mask.php`, `<base>lib_reperes.php` → **403**
 - [ ] `GET <base>snap/` → **301** vers `<base>` (ancienne adresse de la page)
 
 ### Le dossier d'upload n'exécute rien
@@ -375,6 +375,22 @@ Retirer le masque : supprimer `data/mask.json` et mettre
 masque vide). Un `data/mask.json` corrompu bloque l'app en le disant : le
 supprimer revient à `PRIVACY_MASK`.
 
+### Repères de visibilité et manche à air
+
+1. Ouvrir `<base>reperes.php` avec un jeton `admin` (lien « Éditeur de
+   repères » dans la zone Admin de la page).
+2. **Ajouter un repère**, cliquer sur l'image à son emplacement, saisir son
+   nom et sa distance depuis la caméra (mesurée sur une carte, par exemple
+   Géoportail). Viser des repères proches, moyens et lointains, dans
+   plusieurs directions.
+3. **Encadrer la manche à air** : un rectangle assez large pour qu'elle y
+   reste quand elle bouge.
+4. **Enregistrer** : écrit `data/reperes.json`, affiché tout de suite.
+
+Les adhérents voient les repères sur l'image (bouton « Repères » ou touche
+R pour les cacher), la légende triée par distance sous l'image, et la
+vignette agrandie de la manche à air.
+
 ### Après un déplacement de la caméra
 
 Les images déjà stockées ont l'ancien cadrage : le nouveau masque ne les
@@ -386,6 +402,7 @@ couvre pas.
 3. Repositionner la caméra, la relancer, attendre une image.
 4. Redessiner le masque (`mask.php`), l'enregistrer, vérifier avec un jeton
    adhérent.
+5. Replacer les repères et le cadre de la manche à air (`reperes.php`).
 
 ### Ce que le masque ne couvre pas
 

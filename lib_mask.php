@@ -381,20 +381,5 @@ function mask_normalize(mixed $input): ?array
  */
 function mask_save(array $zones): bool
 {
-    $path = mask_store_path();
-    $dir = dirname($path);
-    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-        return false;
-    }
-    $json = json_encode($zones, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION) . "\n";
-    $tmp = $dir . '/.mask.' . bin2hex(random_bytes(4)) . '.tmp';
-    if (@file_put_contents($tmp, $json) !== strlen($json)) {
-        @unlink($tmp);
-        return false;
-    }
-    if (!@rename($tmp, $path)) {
-        @unlink($tmp);
-        return false;
-    }
-    return true;
+    return json_save_atomic(mask_store_path(), $zones, 'mask');
 }

@@ -56,6 +56,13 @@ $ui = [
     'forget'   => $rights['name'] !== null,
 ];
 
+// Repères de visibilité et cadrage de la manche à air (data/reperes.json,
+// éditeur reperes.php) : affichage seulement, dessinés par-dessus l'image
+// déjà masquée. Triés du plus proche au plus lointain pour la légende.
+$reperes = reperes_load();
+usort($reperes['points'], static fn(array $a, array $b): int => $a['km'] <=> $b['km']);
+$hasReperes = $reperes['points'] !== [] || $reperes['manche'] !== null;
+
 /** Échappement HTML des valeurs de config injectées dans la page. */
 $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
@@ -324,6 +331,40 @@ if (ACCESS_MODE !== 'token') {
   .frame.is-fs .fs .ico-exit { display: block; }
   .frame:fullscreen img { max-height: 100vh; height: 100%; }
   .frame:-webkit-full-screen img { max-height: 100vh; height: 100%; }
+
+  /* Repères de visibilité : calque calé sur la partie visible de l'image
+     (object-fit: contain peut laisser des bandes), positions en %. */
+  .reperes { position: absolute; pointer-events: none; }
+  .frame.error .reperes, .frame.error .ws, body.sans-reperes .reperes, body.sans-reperes .ws { display: none; }
+  .rp { position: absolute; transform: translate(-50%, -50%); width: 12px; height: 12px;
+        border-radius: 50%; background: var(--vert); border: 2px solid #000; box-shadow: 0 0 0 1px #fff; }
+  .rp > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+             color: #fff; font-size: .78rem; font-weight: 600; line-height: 1.2;
+             text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000;
+             background: rgba(0,0,0,.35); padding: 1px 5px; border-radius: 4px; }
+  .rp.gauche > span { left: auto; right: 14px; }
+  .reperes.etroit .rp .nom { display: none; }
+  .rp.flash { animation: flash 1s ease-in-out 3; }
+  @keyframes flash { 50% { box-shadow: 0 0 0 8px rgba(255,255,255,.7); } }
+  .ws { position: absolute; left: .5rem; bottom: .5rem; width: min(30%, 260px); margin: 0;
+        border: 2px solid rgba(255,255,255,.85); border-radius: 8px; overflow: hidden;
+        background: #000; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .ws canvas { display: block; width: 100%; height: auto; }
+  .ws figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px;
+                   font-size: .72rem; font-weight: 600; color: #fff; background: rgba(0,0,0,.55); }
+  .rp-toggle { position: absolute; top: .5rem; left: .5rem; display: flex; align-items: center; gap: .35rem;
+               height: 40px; padding: 0 .7rem; border: 0; border-radius: 8px; background: rgba(0,0,0,.45);
+               color: #fff; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; opacity: .85; }
+  .rp-toggle:hover, .rp-toggle:focus-visible { opacity: 1; }
+  .rp-toggle[aria-pressed="false"] { opacity: .6; }
+  .rp-toggle .ico { width: 18px; height: 18px; }
+  .legende { padding: .6rem .9rem; border-top: 1px solid var(--bordure); font-size: .88rem; }
+  .legende h2 { font-size: .88rem; margin: 0 0 .35rem; }
+  .legende ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+  .legende button { font: inherit; font-size: .85rem; border: 1px solid var(--bordure); border-radius: 999px;
+                    background: var(--surface); color: var(--texte); padding: .15rem .65rem; cursor: pointer; }
+  .legende button b { font-variant-numeric: tabular-nums; }
+  .legende p { margin: .4rem 0 0; font-size: .78rem; color: var(--texte-faible); }
 
   .meta {
     display: flex;
@@ -695,6 +736,17 @@ if (ACCESS_MODE !== 'token') {
     <div class="frame" id="frame">
       <img id="photo" src="latest.php" alt="Image de la webcam">
       <div class="msg" id="msg">Image indisponible pour le moment…</div>
+<?php if ($reperes['points'] !== []): ?>
+      <div class="reperes" id="reperes" aria-hidden="true"></div>
+<?php endif; ?>
+<?php if ($reperes['manche'] !== null): ?>
+      <figure class="ws" id="ws" hidden><canvas id="ws-canvas" width="2" height="2"></canvas><figcaption>Manche à air</figcaption></figure>
+<?php endif; ?>
+<?php if ($hasReperes): ?>
+      <button class="rp-toggle" id="rp-toggle" type="button" aria-pressed="true" title="Afficher ou cacher les repères de visibilité et la manche à air (R)">
+        <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Repères
+      </button>
+<?php endif; ?>
       <button class="fs" id="fs" type="button" hidden title="Plein écran (F)" aria-label="Plein écran">
         <svg class="ico ico-enter" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
         <svg class="ico ico-exit" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
@@ -706,6 +758,18 @@ if (ACCESS_MODE !== 'token') {
       <span class="only-live" id="ago"></span>
       <span class="only-player pos" id="pos"></span>
     </div>
+<?php if ($reperes['points'] !== []): ?>
+    <div class="legende">
+      <h2>Repères de visibilité</h2>
+      <ol id="legende">
+<?php foreach ($reperes['points'] as $i => $p): ?>
+        <li><button type="button" data-i="<?= $i ?>"><?= $h($p['nom']) ?> <b><?= $h(str_replace('.', ',', (string)$p['km'])) ?> km</b></button></li>
+<?php endforeach; ?>
+      </ol>
+      <p>Le repère le plus lointain que vous distinguez donne une idée de la visibilité horizontale.
+        Aide à l'appréciation, pas une observation météo officielle.</p>
+    </div>
+<?php endif; ?>
   </div>
 
   <!-- Avertissement : la dernière image dépasse WARN_STALE_S secondes -->
@@ -782,6 +846,7 @@ if (ACCESS_MODE !== 'token') {
 <?php endif; ?>
 <?php if ($ui['admin']): ?>
     <a class="btn secondary admin-only" href="mask.php">Éditeur de masque</a>
+    <a class="btn secondary admin-only" href="reperes.php">Éditeur de repères</a>
 <?php endif; ?>
 <?php if ($ui['forget']): ?>
     <a class="btn secondary" href="?oublier=1" title="Efface l'accès mémorisé sur cet appareil">Oublier ce lien</a>
@@ -806,6 +871,9 @@ if (ACCESS_MODE !== 'token') {
   // Droits du jeton (affichage seulement : chaque endpoint revérifie).
   // JSON_HEX_* : rien dans ces valeurs ne peut fermer le <script>.
   const UI = <?= json_encode($ui, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  // Repères de visibilité (triés par distance) et cadrage de la manche à air.
+  const REPERES = <?= json_encode(['points' => $reperes['points'], 'manche' => $reperes['manche']],
+      JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_PRESERVE_ZERO_FRACTION) ?>;
 
   // Le jeton a été déposé en cookie : on le retire de la barre d'adresse (et
   // de l'historique du navigateur), pour qu'il ne finisse ni dans une capture
@@ -1156,6 +1224,72 @@ if (ACCESS_MODE !== 'token') {
 
   // ---- Câblage ----
   photo.addEventListener('load',  () => frame.classList.remove('error'));
+
+  // ---- Repères de visibilité et vignette de la manche à air ----
+  const rpLayer = document.getElementById('reperes');
+  const wsBox = document.getElementById('ws');
+  const rpToggle = document.getElementById('rp-toggle');
+  const kmLabel = (km) => String(km).replace('.', ',') + ' km';
+  if (rpLayer) {
+    REPERES.points.forEach((p, i) => {
+      const d = document.createElement('div');
+      d.className = 'rp' + (p.x > 70 ? ' gauche' : '');
+      d.style.left = p.x + '%';
+      d.style.top = p.y + '%';
+      d.dataset.i = i;
+      const lab = document.createElement('span');
+      const nom = Object.assign(document.createElement('span'), { className: 'nom', textContent: p.nom + ' ' });
+      // Libellé dans un seul span positionné : le nom s'efface sur petit écran, la distance reste.
+      lab.append(nom, document.createTextNode(kmLabel(p.km)));
+      d.append(lab);
+      rpLayer.append(d);
+    });
+  }
+  // Le calque suit la partie réellement peinte de l'image (object-fit: contain).
+  function placeReperes() {
+    if (!rpLayer || !photo.naturalWidth) return;
+    const f = frame.getBoundingClientRect(), r = photo.getBoundingClientRect();
+    const s = Math.min(r.width / photo.naturalWidth, r.height / photo.naturalHeight);
+    const w = photo.naturalWidth * s, hh = photo.naturalHeight * s;
+    Object.assign(rpLayer.style, { left: (r.left - f.left + (r.width - w) / 2) + 'px',
+      top: (r.top - f.top + (r.height - hh) / 2) + 'px', width: w + 'px', height: hh + 'px' });
+    rpLayer.classList.toggle('etroit', w < 560);
+  }
+  // Vignette : découpe de l'image déjà chargée, sans requête de plus.
+  function drawWindsock() {
+    if (!wsBox || !photo.naturalWidth || frame.classList.contains('error')) return;
+    const m = REPERES.manche, c = document.getElementById('ws-canvas');
+    const sw = m.w / 100 * photo.naturalWidth, sh = m.h / 100 * photo.naturalHeight;
+    c.width = Math.max(1, Math.round(Math.min(520, sw * 4)));
+    c.height = Math.max(1, Math.round(c.width * sh / sw));
+    c.getContext('2d').drawImage(photo, m.x / 100 * photo.naturalWidth, m.y / 100 * photo.naturalHeight,
+      sw, sh, 0, 0, c.width, c.height);
+    wsBox.hidden = false;
+  }
+  function setReperes(on) {
+    body.classList.toggle('sans-reperes', !on);
+    if (rpToggle) rpToggle.setAttribute('aria-pressed', String(on));
+    savePref('reperes', on ? '1' : '0');
+  }
+  if (rpToggle) {
+    setReperes(loadPref('reperes') !== '0');   // affichés par défaut
+    rpToggle.addEventListener('click', () => setReperes(body.classList.contains('sans-reperes')));
+    photo.addEventListener('load', () => { placeReperes(); drawWindsock(); });
+    window.addEventListener('resize', placeReperes);
+    document.addEventListener('fullscreenchange', () => requestAnimationFrame(placeReperes));
+    document.addEventListener('webkitfullscreenchange', () => requestAnimationFrame(placeReperes));
+    if (photo.complete) { placeReperes(); drawWindsock(); }
+  }
+  // Légende : un clic fait clignoter le repère sur l'image.
+  document.getElementById('legende')?.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-i]');
+    if (!b || !rpLayer) return;
+    setReperes(true);
+    const d = rpLayer.querySelector(`.rp[data-i="${b.dataset.i}"]`);
+    d.classList.remove('flash');
+    void d.offsetWidth;   // relance l'animation
+    d.classList.add('flash');
+  });
   photo.addEventListener('error', () => frame.classList.add('error'));
 
   document.getElementById('tab-live').addEventListener('click', enterLive);
@@ -1234,6 +1368,7 @@ if (ACCESS_MODE !== 'token') {
       case 'ArrowRight': if (inPlayer()) { e.preventDefault(); stepBy(1); } break;
       case 'l': case 'L': if (mode() !== 'live') enterLive(); break;
       case 'f': case 'F': toggleFullscreen(); break;
+      case 'r': case 'R': if (rpToggle) rpToggle.click(); break;
     }
   });
   // Un bouton s'active sur keyup (Espace) : on l'empêche aussi, sinon le

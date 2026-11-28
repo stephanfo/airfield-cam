@@ -91,6 +91,12 @@ par git).
 - `mask.php` — éditeur visuel du masque (droit `admin`). Son POST (JSON,
   même origine) écrit `data/mask.json`, qui prime sur `PRIVACY_MASK` :
   le code lit toujours `MASK_ZONES`, jamais `PRIVACY_MASK` directement.
+- `reperes.php` + `lib_reperes.php` — repères de visibilité (points nommés
+  avec distance) et cadrage de la manche à air (droit `admin`), dans
+  `data/reperes.json`. Affichage seul, dessiné par le navigateur sur l'image
+  déjà masquée ; fichier invalide = aucun repère (pas d'échec fermé : rien à
+  protéger). `index.php` les injecte dans la page (calque, légende, vignette
+  découpée dans l'image chargée, sans requête de plus).
 - `config.example.php` — toutes les constantes de l'instance ; `lib.php`
   charge `config.php` s'il existe, sinon ce fichier.
 - `index.php` — page unique, modes Live / Timelapse / Historique pilotés en
@@ -144,7 +150,7 @@ Invariants à ne pas casser :
 
 Le sous-dossier `snap/` est la cible des uploads FTP de la caméra. Le
 `.htaccess` racine (unique) combine : liste blanche PHP
-(`index|latest|images|image|mask.php`), refus **complet** de `snap/`,
+(`index|latest|images|image|mask|reperes.php`), refus **complet** de `snap/`,
 `cache/` et `data/` (les images passent par `image.php`) + règle rewrite `[F]`
 refusant tout PHP — extensions alternatives
 (`.phtml`, `.phar`, `.pht`, `.phpN`) et casse comprises, car le mapping

@@ -28,7 +28,7 @@ ServerSignature Off
 # ajouté ici, sinon 403 en prod.
 # NE PAS y ajouter config.php ni lib*.php : ce ne sont pas des points d'entrée,
 # et config.php contient la configuration de l'instance (dont les jetons).
-<FilesMatch "^(index|latest|images|image|mask)\.php$">
+<FilesMatch "^(index|latest|images|image|mask|reperes)\.php$">
     Require all granted
 </FilesMatch>
 
@@ -103,7 +103,7 @@ RewriteRule ^latest\.jpg$ latest.php [L]
 
 # Passthrough des points d'entrée légitimes. DOIT rester avant la règle [F]
 # générique ci-dessous, sinon l'app entière renvoie 403.
-RewriteRule ^(index|latest|images|image|mask)\.php$ - [L]
+RewriteRule ^(index|latest|images|image|mask|reperes)\.php$ - [L]
 RewriteRule ^$ - [L]
 
 # Filet de sécurité : tout autre PHP refusé, PATH_INFO inclus. Indispensable

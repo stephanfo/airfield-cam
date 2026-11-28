@@ -19,7 +19,7 @@
 #   - envoyer config.php ou .htaccess (fichiers de l'instance) ;
 #   - supprimer quoi que ce soit (seul `menage` supprime, fichier par fichier,
 #     après en avoir téléchargé une copie).
-# Il ne touche jamais à snap/, cache/ ni data/mask.json (données vivantes).
+# Il ne touche jamais à snap/, cache/ ni data/ (données vivantes).
 #
 # Copyright (C) 2026 Stephanfo
 #
@@ -226,7 +226,7 @@ analyser() {
             if (p ~ ("^cache/(" H "+/(" Y "/(" D "/(" D "/)?)?)?)?$")) next
             if (p ~ ("^cache/" H "+/" Y "/" D "/" D "/[^/]+\\.[jJ][pP][gG]$") \
              || p ~ ("^cache/" H "+/" Y "/" D "/" D "/\\.[^/]+\\." H H H H H H H H "\\.tmp$")) { print "cache\t" p; next }
-            if (p == "data/" || p == "data/mask.json" || p ~ ("^data/\\.mask\\." H H H H H H H H "\\.tmp$")) { print "donnee\t" p; next }
+            if (p == "data/" || p == "data/mask.json" || p == "data/reperes.json" || p ~ ("^data/\\.(mask|reperes)\\." H H H H H H H H "\\.tmp$")) { print "donnee\t" p; next }
 
             print (php_like(p) ? "alerte" : "intrus") "\t" p
             if (p ~ /\/$/) skip = p
@@ -288,6 +288,7 @@ rapport() {
     if grep -q '^donnee	data/$' "$TMP/classes"; then
         if grep -q '^donnee	data/mask.json$' "$TMP/classes"; then bon "data/mask.json : masque enregistré depuis l'éditeur"
         else bon "data/ : présent, pas de masque enregistré (PRIVACY_MASK de config.php)"; fi
+        grep -q '^donnee	data/reperes.json$' "$TMP/classes" && bon "data/reperes.json : repères de visibilité"
     else
         avert "data/ absent : l'éditeur de masque ne pourra pas enregistrer (envoyer propose de le créer)"
     fi
@@ -352,8 +353,8 @@ verifier_http() {
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${base}latest.jpg")"
     case "$code" in 200|404) bon "latest.jpg : $code" ;; *) mauvais "latest.jpg : $code"; ok=1 ;; esac
     # Rien de ceci ne doit jamais être servi.
-    for p in config.php config.example.php lib.php lib_access.php lib_mask.php .htaccess \
-             data/mask.json cache/ snap/2000/01/01/sonde.php snap/2000/01/01/sonde.jpg; do
+    for p in config.php config.example.php lib.php lib_access.php lib_mask.php lib_reperes.php .htaccess \
+             data/mask.json data/reperes.json cache/ snap/2000/01/01/sonde.php snap/2000/01/01/sonde.jpg; do
         code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$base$p")"
         case "$code" in
             403|404) bon "$p refusé ($code)" ;;

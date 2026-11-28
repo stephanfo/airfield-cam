@@ -132,6 +132,7 @@ requise), une fois par image, et mis en cache dans `cache/`. Procédures
 | `/images.php` | Liste JSON de la fenêtre courante (ou d'une plage, droit `history`) + déclenche le ménage |
 | `/image.php?f=…` | Une image, après contrôle d'accès, masquée selon les droits |
 | `/mask.php` | Éditeur du masque (droit `admin`) |
+| `/reperes.php` | Éditeur des repères de visibilité et du cadrage de la manche à air (droit `admin`) |
 
 En mode `token`, chaque URL demande le jeton (`?t=` ou cookie) et répond
 404 sans lui. Ne jamais embarquer un lien à jeton dans une page publique.

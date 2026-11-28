@@ -1,0 +1,429 @@
+<?php
+/**
+ * reperes.php — éditeur des repères de visibilité et du cadrage de la manche
+ * à air (droit `admin`).
+ *
+ * Affiche la dernière image telle que la reçoivent les adhérents (masquée),
+ * permet d'y poser des points nommés avec leur distance et d'encadrer la
+ * manche à air, puis les enregistre : POST JSON vers cette même page, écrit
+ * data/reperes.json (voir lib_reperes.php). Affichage seulement : le masque
+ * n'est pas concerné.
+ *
+ * Sans le droit `admin` : 404, comme une URL inexistante.
+ *
+ * Copyright (C) 2026 Stephanfo — AGPL-3.0, voir LICENSE.
+ */
+declare(strict_types=1);
+require __DIR__ . '/lib.php';
+
+$rights = access_require();
+if (!$rights['admin']) {
+    access_not_found();
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $reperes = reperes_normalize(admin_json_input());
+    if ($reperes === null) {
+        json_reply(422, ['error' => 'Repères invalides : un nom (' . REPERE_NOM_MAX . ' caractères au plus) et une distance'
+            . ' entre 0,1 et ' . REPERE_KM_MAX . ' km pour chacun, ' . REPERES_MAX . ' repères au plus.']);
+    }
+    if (!reperes_save($reperes)) {
+        json_reply(500, ['error' => "Écriture impossible : le dossier data/ doit être inscriptible par PHP."]);
+    }
+    json_reply(200, ['ok' => true, 'points' => count($reperes['points'])]);
+}
+
+$h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+$js = static fn(mixed $v): string => json_encode($v, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$current = reperes_load();
+
+header("Content-Security-Policy: default-src 'none'; img-src 'self'; "
+    . "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    . "connect-src 'self'; base-uri 'none'; form-action 'none'; "
+    . "frame-ancestors 'none'");
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('X-Robots-Tag: noindex, nofollow, noarchive');
+header('Cache-Control: no-store, max-age=0');
+?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Repères — <?= $h(SITE_TITLE) ?></title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<style>
+  /* Couleurs validées par CONFIG_SPEC (règle 'color'), voir index.php. */
+  :root {
+    --bleu: <?= $h(THEME_COLOR) ?>;
+    --vert: <?= $h(THEME_ACCENT) ?>;
+    --bg: #f4f6f9; --surface: #fff; --texte: #1b2230; --faible: #5b6675; --bordure: #e2e7ee;
+    --alerte: #b54708;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --surface: #161b22; --texte: #e6edf3; --faible: #9aa7b4; --bordure: #2a313c;
+            --alerte: #f5a35c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--texte); line-height: 1.45; }
+  main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--bleu); }
+  h2 { font-size: .95rem; margin: 1.25rem 0 .5rem; }
+  p.intro { margin: 0 0 1rem; color: var(--faible); font-size: .9rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+  button, a.btn, input {
+    font: inherit; font-size: .9rem; border-radius: 8px;
+    border: 1px solid var(--bordure); background: var(--surface); color: var(--texte);
+    padding: .45rem .8rem;
+  }
+  button, a.btn { font-weight: 600; cursor: pointer; text-decoration: none; touch-action: manipulation; }
+  button.primary { background: var(--bleu); color: #fff; border-color: transparent; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.on { outline: 2px solid var(--vert); }
+  .status { font-size: .85rem; color: var(--faible); }
+  .warn { color: var(--alerte); font-size: .85rem; }
+  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
+           user-select: none; -webkit-user-select: none; touch-action: none; }
+  .stage img { display: block; width: 100%; height: auto; }
+  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage.placing { cursor: crosshair; }
+  .pt { cursor: grab; }
+  .pt circle { fill: var(--vert); stroke: #000; stroke-width: 1.5; }
+  .pt.sel circle { fill: #fff; stroke: var(--vert); stroke-width: 3; }
+  .pt text { fill: #fff; font: 600 13px system-ui, sans-serif; paint-order: stroke;
+             stroke: rgba(0,0,0,.8); stroke-width: 3px; pointer-events: none; }
+  .ws { fill: rgba(255,255,255,.12); stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; }
+  .layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+  @media (min-width: 900px) { .layout { grid-template-columns: 1fr 280px; } }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td, th { padding: .3rem .25rem; text-align: left; vertical-align: middle; }
+  th { color: var(--faible); font-weight: 600; font-size: .8rem; }
+  tr.sel td { background: color-mix(in srgb, var(--vert) 18%, transparent); }
+  td input.nom { width: 100%; min-width: 10rem; }
+  td input.km { width: 6rem; }
+  td .warn { display: block; }
+  .vignette { background: #000; border-radius: 10px; overflow: hidden; }
+  .vignette canvas { display: block; width: 100%; height: auto; }
+  .help { font-size: .82rem; color: var(--faible); margin: .75rem 0 0; padding-left: 1.1rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Repères de visibilité</h1>
+  <p class="intro">Posez sur l'image des points remarquables (clocher, château d'eau, village,
+    colline) avec leur distance depuis la caméra : les adhérents les voient sur la webcam et
+    jugent la visibilité selon le plus lointain qu'ils distinguent. Encadrez aussi la manche à
+    air : elle s'affiche agrandie à côté de l'image.</p>
+<?php if ($current['erreur']): ?>
+  <p class="warn"><b>data/reperes.json est illisible ou invalide</b> : aucun repère n'est affiché
+    sur la webcam. Enregistrer depuis cette page le remplace.</p>
+<?php endif; ?>
+
+  <div class="bar">
+    <button class="primary" id="add">Ajouter un repère</button>
+    <button id="frame-ws">Encadrer la manche à air</button>
+    <button id="del-ws" disabled>Retirer la manche à air</button>
+    <button class="primary" id="save" disabled>Enregistrer</button>
+    <a class="btn" href="./">Retour à la webcam</a>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="stage" id="stage">
+        <img id="photo" src="latest.php?o=0" alt="Dernière image, telle que la voient les adhérents">
+        <svg id="svg" aria-hidden="true"><g id="layer"></g></svg>
+      </div>
+      <p class="status" id="saved" role="status"></p>
+    </div>
+    <div>
+      <div class="vignette" id="vignette" hidden><canvas id="ws-canvas" width="280" height="200"></canvas></div>
+      <p class="status" id="ws-status"></p>
+    </div>
+  </div>
+
+  <h2>Repères</h2>
+  <table>
+    <thead><tr><th>Nom</th><th>Distance</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="status" id="empty">Aucun repère : cliquez « Ajouter un repère », puis sur l'image.</p>
+
+  <ul class="help">
+    <li><b>Ajouter un repère</b>, puis cliquez sur l'image à son emplacement ; saisissez son nom et sa distance en km.
+      Faites glisser un point pour l'ajuster.</li>
+    <li>Mesurez les distances depuis la caméra, sur une carte (Géoportail, outil « Mesurer une distance ») : la
+      valeur affichée aux pilotes est celle que vous saisissez.</li>
+    <li>Choisissez des repères bien répartis en distance (proche, moyen, lointain) et dans plusieurs directions.</li>
+    <li><b>Encadrer la manche à air</b> : tracez un rectangle autour d'elle, assez large pour qu'elle y reste
+      visible quand elle bouge. Faites glisser le cadre pour le déplacer.</li>
+    <li>Un repère placé dans une zone masquée ne se voit pas sur la webcam : la page le signale.</li>
+    <li>Après un déplacement de la caméra, les repères se décalent : revenez ici les replacer.</li>
+  </ul>
+</main>
+<script>
+(() => {
+  "use strict";
+  const NS = 'http://www.w3.org/2000/svg';
+  const MAX = <?= $js(REPERES_MAX) ?>, NOM_MAX = <?= $js(REPERE_NOM_MAX) ?>, KM_MAX = <?= $js(REPERE_KM_MAX) ?>;
+  // Zones du masque en service, pour signaler un repère qui y tomberait.
+  const MASK = <?= $js(MASK_ZONES) ?>.map(z => z.points.map(p => [Number(p[0]), Number(p[1])]));
+  const initial = <?= $js(['points' => $current['points'], 'manche' => $current['manche']]) ?>;
+
+  let points = initial.points.map(p => ({ nom: p.nom, km: String(p.km).replace('.', ','), x: p.x, y: p.y }));
+  let manche = initial.manche;
+  let sel = -1;
+  let mode = null;   // 'add' | 'ws' | null
+  let drag = null;
+
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), svg = $('svg'), layer = $('layer'), photo = $('photo'), rows = $('rows');
+  const clamp = (v) => Math.min(100, Math.max(0, v));
+  const round = (v) => Math.round(v * 10) / 10;
+
+  function pos(e) {
+    const r = svg.getBoundingClientRect();
+    return [clamp((e.clientX - r.left) / r.width * 100), clamp((e.clientY - r.top) / r.height * 100)];
+  }
+  function el(name, attrs, parent) {
+    const n = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  // Point dans un polygone (lancer de rayon), coordonnées en %.
+  function inPoly(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  const masked = (x, y) => MASK.some(poly => inPoly(x, y, poly));
+
+  // Distance saisie : nombre décimal (virgule ou point), dans les bornes du serveur.
+  const kmOf = (s) => {
+    const v = Number(String(s).trim().replace(',', '.'));
+    return String(s).trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= KM_MAX ? round(v) : null;
+  };
+  const problems = (p) => {
+    const out = [];
+    if (!p.nom.trim()) out.push('nom manquant');
+    else if ([...p.nom.trim()].length > NOM_MAX) out.push(`nom trop long (${NOM_MAX} caractères au plus)`);
+    if (kmOf(p.km) === null) out.push(`distance entre 0,1 et ${KM_MAX} km`);
+    return out;
+  };
+
+  // ---- Rendu de l'image ----
+  function render() {
+    const r = svg.getBoundingClientRect();
+    if (!r.width) return;
+    // Repère en pixels : textes et ronds gardent leur taille quelle que soit l'image.
+    svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+    const X = (v) => v / 100 * r.width, Y = (v) => v / 100 * r.height;
+    layer.replaceChildren();
+    if (manche) {
+      el('rect', { x: X(manche.x), y: Y(manche.y), width: X(manche.w), height: Y(manche.h),
+                   class: 'ws', 'data-ws': '1' }, layer);
+    }
+    points.forEach((p, i) => {
+      const g = el('g', { class: 'pt' + (i === sel ? ' sel' : ''), 'data-i': i }, layer);
+      el('circle', { cx: X(p.x), cy: Y(p.y), r: 7 }, g);
+      const km = kmOf(p.km);
+      const label = (p.nom.trim() || '?') + (km !== null ? ` — ${String(km).replace('.', ',')} km` : '');
+      const right = p.x < 70;
+      const t = el('text', { x: X(p.x) + (right ? 11 : -11), y: Y(p.y) + 4, 'text-anchor': right ? 'start' : 'end' }, g);
+      t.textContent = label;
+    });
+    stage.classList.toggle('placing', mode !== null);
+    $('add').classList.toggle('on', mode === 'add');
+    $('frame-ws').classList.toggle('on', mode === 'ws');
+    $('add').disabled = points.length >= MAX;
+    $('del-ws').disabled = !manche;
+    drawVignette();
+    state();
+  }
+
+  // ---- Liste ----
+  function renderRows() {
+    rows.replaceChildren();
+    points.forEach((p, i) => {
+      const tr = document.createElement('tr');
+      tr.className = i === sel ? 'sel' : '';
+      tr.dataset.i = i;
+      const tdNom = document.createElement('td');
+      const nom = Object.assign(document.createElement('input'),
+        { className: 'nom', value: p.nom, placeholder: 'Clocher de …', maxLength: NOM_MAX });
+      nom.setAttribute('aria-label', 'Nom du repère');
+      nom.addEventListener('input', () => { p.nom = nom.value; render(); warnRow(tr, p); });
+      nom.addEventListener('focus', () => select(i, false));
+      const warn = Object.assign(document.createElement('span'), { className: 'warn' });
+      tdNom.append(nom, warn);
+      const tdKm = document.createElement('td');
+      const km = Object.assign(document.createElement('input'),
+        { className: 'km', value: p.km, inputMode: 'decimal', placeholder: 'km' });
+      km.setAttribute('aria-label', 'Distance en km');
+      km.addEventListener('input', () => { p.km = km.value; render(); warnRow(tr, p); });
+      km.addEventListener('focus', () => select(i, false));
+      tdKm.append(km, document.createTextNode(' km'));
+      const tdDel = document.createElement('td');
+      const del = Object.assign(document.createElement('button'), { textContent: 'Supprimer', type: 'button' });
+      del.addEventListener('click', () => { points.splice(i, 1); sel = -1; renderRows(); render(); });
+      tdDel.append(del);
+      tr.append(tdNom, tdKm, tdDel);
+      rows.append(tr);
+      warnRow(tr, p);
+    });
+    $('empty').hidden = points.length > 0;
+  }
+  function warnRow(tr, p) {
+    const w = problems(p);
+    if (masked(p.x, p.y)) w.push('dans une zone masquée : invisible sur la webcam');
+    tr.querySelector('.warn').textContent = w.join(' · ');
+  }
+  function select(i, focus) {
+    sel = i;
+    rows.querySelectorAll('tr').forEach((tr) => tr.classList.toggle('sel', Number(tr.dataset.i) === i));
+    if (focus && i >= 0) rows.querySelector(`tr[data-i="${i}"] input.nom`)?.focus();
+    render();
+  }
+
+  // ---- Vignette de la manche à air (découpe de l'image déjà chargée) ----
+  function drawVignette() {
+    const box = $('vignette'), c = $('ws-canvas');
+    box.hidden = !manche || !photo.naturalWidth;
+    $('ws-status').textContent = manche
+      ? 'Aperçu de la vignette « Manche à air » affichée sur la webcam.'
+        + (masked(manche.x + manche.w / 2, manche.y + manche.h / 2) ? ' Attention : son centre est dans une zone masquée.' : '')
+      : 'Pas de manche à air encadrée.';
+    if (box.hidden) return;
+    const sx = manche.x / 100 * photo.naturalWidth, sy = manche.y / 100 * photo.naturalHeight;
+    const sw = manche.w / 100 * photo.naturalWidth, sh = manche.h / 100 * photo.naturalHeight;
+    c.width = 560;
+    c.height = Math.max(1, Math.round(560 * sh / sw));
+    c.getContext('2d').drawImage(photo, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  }
+
+  // ---- Enregistrement ----
+  const savedMsg = $('saved');
+  const payload = () => ({
+    points: points.map(p => ({ nom: p.nom.trim(), km: kmOf(p.km), x: round(p.x), y: round(p.y) })),
+    manche: manche && { x: round(manche.x), y: round(manche.y), w: round(manche.w), h: round(manche.h) },
+  });
+  let savedState = JSON.stringify(payload());
+  let saving = false;
+  const PENDING = 'Modifications non enregistrées.';
+  function state() {
+    const invalid = points.some(p => problems(p).length);
+    const dirty = JSON.stringify(payload()) !== savedState;
+    $('save').disabled = saving || invalid || !dirty;
+    $('save').title = invalid ? 'Chaque repère doit avoir un nom et une distance' : '';
+    $('status').textContent = points.length + (points.length > 1 ? ' repères' : ' repère')
+      + (mode === 'add' ? ' · cliquez sur l’image pour placer le repère'
+        : mode === 'ws' ? ' · tracez un rectangle autour de la manche à air' : '');
+    if (dirty && !saving && !savedMsg.textContent.startsWith('Échec')) savedMsg.textContent = PENDING;
+    else if (!dirty && savedMsg.textContent === PENDING) savedMsg.textContent = '';
+  }
+  async function save() {
+    const body = JSON.stringify(payload());
+    saving = true;
+    savedMsg.textContent = 'Enregistrement…';
+    render();
+    try {
+      // location.href garde un éventuel ?t= : la page peut être ouverte sans cookie.
+      const r = await fetch(location.href, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ('Erreur ' + r.status));
+      savedState = body;
+      savedMsg.textContent = 'Repères enregistrés et affichés sur la webcam ✓';
+    } catch (e) {
+      savedMsg.textContent = 'Échec : ' + e.message;
+    } finally {
+      saving = false;
+      render();
+    }
+  }
+  window.addEventListener('beforeunload', (e) => { if (JSON.stringify(payload()) !== savedState) e.preventDefault(); });
+
+  // ---- Pointeur ----
+  svg.addEventListener('pointerdown', (e) => {
+    const p = pos(e);
+    if (mode === 'add') {
+      points.push({ nom: '', km: '', x: p[0], y: p[1] });
+      mode = null;
+      renderRows();
+      select(points.length - 1, true);
+      return;
+    }
+    if (mode === 'ws') {
+      drag = { kind: 'new', start: p, prev: manche };
+      manche = { x: p[0], y: p[1], w: 0, h: 0 };
+      svg.setPointerCapture(e.pointerId);
+      return;
+    }
+    const g = e.target.closest('.pt');
+    if (g) {
+      select(Number(g.dataset.i), false);
+      drag = { kind: 'pt', i: sel };
+      svg.setPointerCapture(e.pointerId);
+    } else if (e.target.dataset && e.target.dataset.ws && manche) {
+      drag = { kind: 'ws', start: p, orig: Object.assign({}, manche) };
+      svg.setPointerCapture(e.pointerId);
+    } else {
+      select(-1, false);
+    }
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const p = pos(e);
+    if (drag.kind === 'pt') {
+      points[drag.i].x = p[0];
+      points[drag.i].y = p[1];
+    } else if (drag.kind === 'new') {
+      const [x0, y0] = drag.start;
+      manche = { x: Math.min(x0, p[0]), y: Math.min(y0, p[1]), w: Math.abs(p[0] - x0), h: Math.abs(p[1] - y0) };
+    } else {
+      const o = drag.orig;
+      manche = Object.assign({}, o, {
+        x: Math.min(100 - o.w, Math.max(0, o.x + p[0] - drag.start[0])),
+        y: Math.min(100 - o.h, Math.max(0, o.y + p[1] - drag.start[1])),
+      });
+    }
+    render();
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    if (drag.kind === 'new') {
+      mode = null;
+      // Un clic sans tracé (ou un cadre minuscule) ne crée rien : 1 % de côté au moins.
+      if (manche.w < 1 || manche.h < 1) manche = drag.prev ?? null;
+    }
+    if (drag.kind === 'pt') renderRows();
+    drag = null;
+    render();
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+
+  // ---- Boutons ----
+  $('add').addEventListener('click', () => { mode = mode === 'add' ? null : 'add'; render(); });
+  $('frame-ws').addEventListener('click', () => { mode = mode === 'ws' ? null : 'ws'; render(); });
+  $('del-ws').addEventListener('click', () => { manche = null; render(); });
+  $('save').addEventListener('click', save);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode) { mode = null; render(); } });
+
+  photo.addEventListener('load', render);
+  window.addEventListener('resize', render);
+  renderRows();
+  render();
+})();
+</script>
+</body>
+</html>

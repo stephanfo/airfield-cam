@@ -127,6 +127,23 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 - `?oublier=1` sur la page efface le cookie de l'appareil.
 - Le droit `admin` donne aussi accès à l'original (l'éditeur le montre).
 
+### `reperes.php` — repères de visibilité (droit `admin`)
+- Points nommés avec leur distance depuis la caméra, et rectangle autour de
+  la manche à air, en % de l'image. Enregistrés dans `data/reperes.json`
+  (`{points: [{nom, km, x, y}], manche: {x, y, w, h} | null}`).
+- `POST` : mêmes contrôles anti-CSRF que `mask.php` (`admin_json_input`,
+  dans `lib_access.php`) ; `reperes_normalize` (≤ 30 repères, nom 1–60
+  caractères sans caractère de contrôle, distance 0,1–300 km arrondie au
+  dixième, cadre d'au moins 1 % de côté dans l'image) → 422 sinon. Une liste
+  vide est permise : retirer un repère ne dévoile rien.
+- Affichage seulement : `index.php` dessine les repères **par-dessus**
+  l'image déjà masquée par le serveur, et la vignette de la manche à air est
+  une découpe (canvas) de l'image chargée. Aucun pixel de plus n'est servi.
+  Un repère placé dans une zone masquée est signalé dans l'éditeur.
+- Fichier absent ou invalide : aucun repère (l'éditeur le signale) ; pas
+  d'échec fermé, il n'y a rien à protéger.
+- Écriture atomique partagée avec le masque (`json_save_atomic`, `lib.php`).
+
 ### Masque de confidentialité (`lib_mask.php`)
 - Rendu GD : aplat `#202020` pour `opaque` ; pour `blur`, une copie de
   l'image réduite à 1/N, ré-agrandie à 1/8, floutée, puis remise à taille
@@ -293,7 +310,7 @@ serveur (`now`) corrigée du décalage d'horloge client, pas l'horloge locale.
   consommateur tiers doit passer le jeton dans l'URL. Pour ajouter un consommateur,
   étendre la liste — ne pas passer en `*`.
 - **`.htaccess` racine (unique)** : liste blanche PHP — tout `.php`
-  refusé sauf `index|latest|images|image|mask.php` ; `lib*.php`,
+  refusé sauf `index|latest|images|image|mask|reperes.php` ; `lib*.php`,
   `config.php`, docs et listing de dossiers bloqués (`Options -Indexes`).
 - **`snap/` (dossier d'upload FTP caméra) entièrement refusé** en accès
   direct, images conformes comprises : elles passent par `image.php`. Les

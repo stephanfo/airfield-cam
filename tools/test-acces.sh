@@ -35,7 +35,7 @@ APP="$TMP/app"
 SRV_PID=""
 trap '[ -n "$SRV_PID" ] && { kill "$SRV_PID"; wait "$SRV_PID"; } 2>/dev/null; rm -rf "$TMP"' EXIT
 mkdir -p "$APP"
-for f in index.php latest.php images.php image.php mask.php lib.php lib_access.php lib_mask.php config.example.php; do
+for f in index.php latest.php images.php image.php mask.php reperes.php lib.php lib_access.php lib_mask.php lib_reperes.php config.example.php; do
     cp "$PROJET/$f" "$APP/"
 done
 
@@ -276,6 +276,45 @@ c="$(code -b "$J" "$URL/image.php?f=$RECENTE_REL")"
 echo '[]' > "$APP/data/mask.json"
 [ "$(code -b "$J" "$URL/image.php?f=$RECENTE_REL")" = 500 ] && ok 'data/mask.json vide : refus (jamais de démasquage)' \
     || ko 'data/mask.json vide démasque'
+rm -rf "$APP/data"
+
+echo "[7b] Repères de visibilité (reperes.php, data/reperes.json)"
+RP='{"points":[{"nom":"Clocher <b>&amp; X</b>","km":6,"x":40,"y":30},{"nom":"Château d’eau","km":1.25,"x":80,"y":50}],"manche":{"x":10,"y":60,"w":8,"h":6}}'
+attendre 404 'reperes.php anonyme'                    "$URL/reperes.php"
+attendre 404 'reperes.php sans droit admin'           -b "$J" "$URL/reperes.php?t=$ADH"
+attendre 200 'reperes.php admin'                      "$URL/reperes.php?t=$BUR"
+attendre 404 'POST repères sans droit admin' -X POST --data-binary "$RP" -H "$JSONH" -H "$SAME" "$URL/reperes.php?t=$ADH"
+c="$(post "$RP" -H "$JSONH" -H 'Sec-Fetch-Site: cross-site' "$URL/reperes.php?t=$BUR")"
+[ "$c" = 403 ] && ok 'POST repères inter-sites : 403' || ko "$c  POST repères inter-sites"
+c="$(post "$RP" -H 'Content-Type: text/plain' -H "$SAME" "$URL/reperes.php?t=$BUR")"
+[ "$c" = 403 ] && ok 'POST repères hors JSON : 403' || ko "$c  POST repères hors JSON"
+for mauvais in '{"points":[{"nom":"","km":3,"x":1,"y":1}],"manche":null}' \
+               '{"points":[{"nom":"A","km":0,"x":1,"y":1}],"manche":null}' \
+               '{"points":[{"nom":"A","km":3,"x":101,"y":1}],"manche":null}' \
+               '{"points":[{"nom":"A\u0007","km":3,"x":1,"y":1}],"manche":null}' \
+               '{"points":[],"manche":{"x":95,"y":0,"w":10,"h":5}}' \
+               '{"points":[]}' '[]'; do
+    c="$(post "$mauvais" -H "$JSONH" -H "$SAME" "$URL/reperes.php?t=$BUR")"
+    [ "$c" = 422 ] && ok "refusé : $mauvais" || ko "$c  accepté : $mauvais"
+done
+[ ! -e "$APP/data/reperes.json" ] && ok 'rien écrit sur refus' || ko 'data/reperes.json écrit malgré un refus'
+c="$(post "$RP" -H "$JSONH" -H "$SAME" "$URL/reperes.php?t=$BUR")"
+[ "$c" = 200 ] && [ -f "$APP/data/reperes.json" ] && ok 'repères enregistrés' || ko "$c  enregistrement des repères"
+grep -q '"km": 1.3' "$APP/data/reperes.json" && ok 'distance arrondie au dixième' || ko 'distance non arrondie'
+page="$(curl -s -b "$J" "$URL/?t=$ADH")"
+echo "$page" | grep -q 'Clocher &lt;b&gt;&amp;amp; X&lt;/b&gt;' && ok 'nom échappé dans la légende' || ko 'nom NON échappé dans la légende'
+echo "$page" | grep -q '<b>&amp; X</b>' && ko 'HTML DU NOM INJECTÉ' || ok 'aucun HTML injecté'
+echo "$page" | grep -o 'data-i="[0-9]"' | head -1 | grep -q 'data-i="0"' \
+    && echo "$page" | grep -A1 'data-i="0"' | grep -q 'Château' && ok 'légende triée par distance' || ko 'légende non triée'
+echo "$page" | grep -q 'id="ws"' && ok 'vignette manche à air présente' || ko 'vignette absente'
+echo "$page" | grep -q 'reperes.php' && ko 'lien éditeur montré à un adhérent' || ok 'pas de lien éditeur pour un adhérent'
+c="$(post '{"points":[],"manche":null}' -H "$JSONH" -H "$SAME" "$URL/reperes.php?t=$BUR")"
+[ "$c" = 200 ] && ok 'tout retirer : permis' || ko "$c  retrait des repères refusé"
+echo 'pas du json' > "$APP/data/reperes.json"
+c="$(code -b "$J" "$URL/?t=$ADH")"
+[ "$c" = 200 ] && ! curl -s -b "$J" "$URL/?t=$ADH" | grep -q 'id="rp-toggle"' && ok 'reperes.json corrompu : page servie, sans repères' \
+    || ko "$c  reperes.json corrompu"
+curl -s "$URL/reperes.php?t=$BUR" | grep -q 'illisible ou invalide' && ok 'éditeur signale le fichier corrompu' || ko 'corruption non signalée'
 rm -rf "$APP/data"
 
 echo "[8] Configuration invalide — refus de démarrer, sans divulguer"

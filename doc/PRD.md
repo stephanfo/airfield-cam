@@ -229,3 +229,37 @@ Non retenu pour l'instant (2026-11-27) : ces valeurs se règlent à
 l'installation et bougent rarement ; modifier `config.php` et le renvoyer
 par FTP suffit. À reconsidérer si un réglage précis change souvent : une
 page limitée à ce réglage-là.
+
+## 9. Repères de visibilité et manche à air (2026-11-28)
+
+### Besoin
+
+L'image montre des points remarquables (manche à air, villages et clochers
+au loin) qui renseignent un pilote sur le vent et la visibilité
+horizontale, mais il faut les connaître pour s'en servir.
+
+### Décisions
+
+- **Repères sur l'image** : des points nommés avec leur distance depuis la
+  caméra (« Clocher de … — 6 km »), affichés par défaut, masquables (bouton
+  « Repères », touche R, choix mémorisé). Le repère le plus lointain qu'on
+  distingue donne un ordre de grandeur de la visibilité.
+- **Légende** sous l'image, triée du plus proche au plus lointain ; un clic
+  fait clignoter le repère sur l'image.
+- **Vignette « Manche à air »** : agrandissement de la zone encadrée, en
+  incrustation sur l'image, découpé dans l'image déjà chargée.
+- Visible en Live, Timelapse et Historique : on suit la brume se lever ou
+  monter.
+- **Configuration** par un éditeur réservé au droit `admin`
+  (`reperes.php`), sans redéploiement. Les distances sont saisies par le
+  club, mesurées sur une carte.
+- **Pas d'estimation automatique** de la visibilité : elle serait peu fiable
+  et donnerait une fausse assurance. La page le dit : « Aide à
+  l'appréciation, pas une observation météo officielle ».
+- Affichage seulement : aucun effet sur le masque de confidentialité.
+
+### Critères d'acceptation
+
+- Un adhérent voit les repères, la légende et la vignette sans réglage.
+- Un repère placé dans une zone masquée est signalé dans l'éditeur.
+- Sans repère enregistré, la page est inchangée.

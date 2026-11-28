@@ -27,46 +27,18 @@ if (!$rights['admin']) {
 }
 
 /**
- * Enregistrement du masque (POST JSON depuis cette page).
- *
- * Anti-CSRF : le jeton voyage dans un cookie, qu'un site tiers ferait envoyer
- * par le navigateur. On exige donc une requête de même origine (Sec-Fetch-Site,
- * à défaut Origin) ET un corps application/json, qu'un formulaire tiers ne
- * peut pas produire sans prévol CORS — que rien ici n'autorise.
+ * Enregistrement du masque (POST JSON depuis cette page), anti-CSRF compris
+ * (voir admin_json_input).
  */
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    $reply = static function (int $code, array $body): void {
-        http_response_code($code);
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store, max-age=0');
-        header('X-Content-Type-Options: nosniff');
-        echo json_encode($body, JSON_UNESCAPED_UNICODE), "\n";
-        exit;
-    };
-    $site = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
-    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-    $sameOrigin = $site !== null
-        ? $site === 'same-origin'
-        : ($origin !== null && $host !== ''
-            && strtolower((string)parse_url($origin, PHP_URL_HOST)
-                . (parse_url($origin, PHP_URL_PORT) !== null ? ':' . parse_url($origin, PHP_URL_PORT) : '')) === $host);
-    $isJson = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0;
-    if (!$sameOrigin || !$isJson) {
-        $reply(403, ['error' => 'Requête refusée (origine ou format).']);
-    }
-    $raw = (string)file_get_contents('php://input', false, null, 0, 65537);
-    if (strlen($raw) > 65536) {
-        $reply(413, ['error' => 'Masque trop volumineux.']);
-    }
-    $zones = mask_normalize(json_decode($raw, true));
+    $zones = mask_normalize(admin_json_input());
     if ($zones === null) {
-        $reply(422, ['error' => 'Masque invalide ou vide. Pour retirer le masque, passer par config.php.']);
+        json_reply(422, ['error' => 'Masque invalide ou vide. Pour retirer le masque, passer par config.php.']);
     }
     if (!mask_save($zones)) {
-        $reply(500, ['error' => "Écriture impossible : le dossier data/ doit être inscriptible par PHP."]);
+        json_reply(500, ['error' => "Écriture impossible : le dossier data/ doit être inscriptible par PHP."]);
     }
-    $reply(200, ['ok' => true, 'zones' => count($zones)]);
+    json_reply(200, ['ok' => true, 'zones' => count($zones)]);
 }
 
 $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');

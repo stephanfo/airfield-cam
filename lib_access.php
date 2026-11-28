@@ -277,3 +277,48 @@ function access_wants_original(array $rights): bool
     }
     return $may;
 }
+
+/**
+ * Réponse JSON d'un POST d'éditeur admin (mask.php, reperes.php), puis fin.
+ *
+ * @param array<string,mixed> $body
+ */
+function json_reply(int $code, array $body): never
+{
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, max-age=0');
+    header('X-Content-Type-Options: nosniff');
+    echo json_encode($body, JSON_UNESCAPED_UNICODE), "\n";
+    exit;
+}
+
+/**
+ * Corps JSON décodé d'un POST d'éditeur admin, après contrôle anti-CSRF.
+ *
+ * Le jeton voyage dans un cookie, qu'un site tiers ferait envoyer par le
+ * navigateur. On exige donc une requête de même origine (Sec-Fetch-Site, à
+ * défaut Origin) ET un corps application/json, qu'un formulaire tiers ne peut
+ * pas produire sans prévol CORS — que rien ici n'autorise. Répond 403 ou 413
+ * et s'arrête sinon. Le droit `admin` est vérifié par l'appelant, avant.
+ */
+function admin_json_input(int $maxBytes = 65536): mixed
+{
+    $site = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $sameOrigin = $site !== null
+        ? $site === 'same-origin'
+        : ($origin !== null && $host !== ''
+            && strtolower((string)parse_url($origin, PHP_URL_HOST)
+                . (parse_url($origin, PHP_URL_PORT) !== null ? ':' . parse_url($origin, PHP_URL_PORT) : '')) === $host);
+    $isJson = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0;
+    if (!$sameOrigin || !$isJson) {
+        json_reply(403, ['error' => 'Requête refusée (origine ou format).']);
+    }
+    $raw = (string)file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+    if (strlen($raw) > $maxBytes) {
+        json_reply(413, ['error' => 'Contenu trop volumineux.']);
+    }
+    return json_decode($raw, true);
+}

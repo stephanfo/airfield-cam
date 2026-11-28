@@ -219,6 +219,31 @@ function mask_store_path(): string
     return __DIR__ . '/data/mask.json';
 }
 
+/**
+ * Écrit $data en JSON dans $path, de façon atomique (temporaire
+ * `.<tag>.<8 hex>.tmp` dans le même dossier, puis rename) : un lecteur
+ * concurrent voit l'ancien contenu ou le nouveau, jamais un fichier à moitié
+ * écrit. Crée le dossier au besoin.
+ */
+function json_save_atomic(string $path, mixed $data, string $tag): bool
+{
+    $dir = dirname($path);
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+        return false;
+    }
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE) . "\n";
+    $tmp = $dir . '/.' . $tag . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    if (@file_put_contents($tmp, $json) !== strlen($json)) {
+        @unlink($tmp);
+        return false;
+    }
+    if (!@rename($tmp, $path)) {
+        @unlink($tmp);
+        return false;
+    }
+    return true;
+}
+
 // Masque en service (MASK_ZONES) : celui enregistré par l'éditeur s'il
 // existe, sinon PRIVACY_MASK. ÉCHEC FERMÉ : un fichier présent mais illisible,
 // invalide ou vide arrête l'app au lieu de retomber sur la config — qui peut
@@ -727,3 +752,4 @@ function cors_headers(): void
 
 require __DIR__ . '/lib_access.php';
 require __DIR__ . '/lib_mask.php';
+require __DIR__ . '/lib_reperes.php';

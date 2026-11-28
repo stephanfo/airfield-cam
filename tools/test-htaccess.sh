@@ -61,7 +61,7 @@ trap '"$HTTPD" -f "$TMP/httpd.conf" -k stop >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 APP="$TMP/htdocs${BASE%/}"
 mkdir -p "$APP" "$TMP/logs"
 cp "$HTACCESS" "$APP/.htaccess"
-for f in index.php latest.php images.php image.php mask.php lib.php lib_access.php lib_mask.php config.example.php; do
+for f in index.php latest.php images.php image.php mask.php reperes.php lib.php lib_access.php lib_mask.php lib_reperes.php config.example.php; do
     [ -f "$PROJET/$f" ] && cp "$PROJET/$f" "$APP/"
 done
 echo "config d'instance" > "$APP/config.php"
@@ -92,6 +92,7 @@ echo jpeg > "$APP/cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg"
 # Masque enregistré par l'éditeur : jamais servi (il dévoile les zones masquées).
 mkdir -p "$APP/data"
 echo '[]' > "$APP/data/mask.json"
+echo '{"points":[],"manche":null}' > "$APP/data/reperes.json"
 
 cat > "$TMP/httpd.conf.in" <<CONF
 ServerName 127.0.0.1
@@ -162,10 +163,12 @@ attentes_nominales() {
     verifier 'images.php'                             200 "point d'entrée images.php"
     verifier 'image.php'                              200 "point d'entrée image.php"
     verifier 'mask.php'                               200 "point d'entrée mask.php"
+    verifier 'reperes.php'                            200 "point d'entrée reperes.php"
     verifier 'latest.jpg'                             200 'latest.jpg (réécriture)'
     verifier 'lib.php'                                403 'lib.php non servi'
     verifier 'lib_access.php'                         403 'lib_access.php non servi'
     verifier 'lib_mask.php'                           403 'lib_mask.php non servi'
+    verifier 'lib_reperes.php'                        403 'lib_reperes.php non servi'
     verifier 'config.php'                             403 'config.php non servi'
     verifier '.htaccess'                              403 '.htaccess non servi'
     verifier 'site/index.html'                        403 'site/ : sources du site de doc'
@@ -174,6 +177,7 @@ attentes_nominales() {
     verifier 'cache/0123456789ab/2026/06/11/cam_01_20260611193004.jpg' 403 'cache/ : image masquée en cache'
     verifier 'cache/'                                 403 'cache/ : listing'
     verifier 'data/mask.json'                         403 'data/ : masque enregistré'
+    verifier 'data/reperes.json'                      403 'data/ : repères enregistrés'
     verifier 'data/'                                  403 'data/ : listing'
     verifier 'snap/2026/06/11/index.php'              403 'snap/ : index.php déposé par FTP'
     verifier 'snap/2026/06/11/shell.php'              403 'snap/ : shell.php'
