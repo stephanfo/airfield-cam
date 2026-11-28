@@ -351,9 +351,13 @@ if (ACCESS_MODE !== 'token') {
   .reperes.etroit .rp .nom { display: none; }
   .rp.flash { animation: flash 1s ease-in-out 3; }
   @keyframes flash { 50% { box-shadow: 0 0 0 8px rgba(255,255,255,.7); } }
-  .ws { position: absolute; left: .5rem; bottom: .5rem; width: min(30%, 260px); margin: 0;
+  /* Largeur (% de l'image) et coin choisis dans l'éditeur des repères. En haut, la
+     vignette passe sous les boutons Repères et Plein écran. */
+  .ws { position: absolute; left: .5rem; bottom: .5rem; width: 30%; margin: 0;
         border: 2px solid rgba(255,255,255,.85); border-radius: 8px; overflow: hidden;
         background: #000; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .ws-bas-droite, .ws-haut-droite { left: auto; right: .5rem; }
+  .ws-haut-gauche, .ws-haut-droite { bottom: auto; top: calc(1rem + 40px); }
   .ws canvas { display: block; width: 100%; height: auto; }
   .ws figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px;
                    font-size: .72rem; font-weight: 600; color: #fff; background: rgba(0,0,0,.55); }
@@ -774,7 +778,7 @@ if (ACCESS_MODE !== 'token') {
       <div class="reperes" id="reperes" aria-hidden="true"></div>
 <?php endif; ?>
 <?php if ($reperes['manche'] !== null): ?>
-      <figure class="ws" id="ws" hidden><canvas id="ws-canvas" width="2" height="2"></canvas><figcaption>Manche à air</figcaption></figure>
+      <figure class="ws ws-<?= $reperes['manche']['coin'] ?>" id="ws" style="width: <?= (int)$reperes['manche']['taille'] ?>%" hidden><canvas id="ws-canvas" width="2" height="2"></canvas><figcaption>Manche à air</figcaption></figure>
 <?php endif; ?>
 <?php if ($hasReperes): ?>
       <button class="rp-toggle" id="rp-toggle" type="button" aria-pressed="true" title="Afficher ou cacher les repères de visibilité et la manche à air (R)">
@@ -1560,7 +1564,7 @@ if (ACCESS_MODE !== 'token') {
     if (!wsBox || !photo.naturalWidth || frame.classList.contains('error')) return;
     const m = REPERES.manche, c = document.getElementById('ws-canvas');
     const sw = m.w / 100 * photo.naturalWidth, sh = m.h / 100 * photo.naturalHeight;
-    c.width = Math.max(1, Math.round(Math.min(520, sw * 4)));
+    c.width = Math.max(1, Math.round(Math.min(1000, sw * 4)));
     c.height = Math.max(1, Math.round(c.width * sh / sw));
     c.getContext('2d').drawImage(photo, m.x / 100 * photo.naturalWidth, m.y / 100 * photo.naturalHeight,
       sw, sh, 0, 0, c.width, c.height);

@@ -101,6 +101,10 @@ header('Cache-Control: no-store, max-age=0');
   .pt.sel circle { fill: #fff; stroke: var(--vert); stroke-width: 3; }
   .pt text { fill: #fff; font: 600 13px system-ui, sans-serif; paint-order: stroke;
              stroke: rgba(0,0,0,.8); stroke-width: 3px; pointer-events: none; }
+  .ws-place { fill: rgba(0,0,0,.35); stroke: #ffd54a; stroke-width: 2; stroke-dasharray: 3 3; pointer-events: none; }
+  .ws-place-t { fill: #ffd54a; font-size: 12px; font-weight: 600; pointer-events: none; }
+  .ws-opts { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .5rem; }
+  .ws-opts label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; color: var(--faible); }
   .ws { fill: rgba(255,255,255,.12); stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; }
   .layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
   @media (min-width: 900px) { .layout { grid-template-columns: 1fr 280px; } }
@@ -157,6 +161,22 @@ header('Cache-Control: no-store, max-age=0');
     <div>
       <div class="vignette" id="vignette" hidden><canvas id="ws-canvas" width="280" height="200"></canvas></div>
       <p class="status" id="ws-status"></p>
+      <div class="ws-opts" id="ws-opts" hidden>
+        <label>Taille sur la webcam
+          <select id="ws-taille">
+            <option value="20">Petite (20 % de la largeur)</option>
+            <option value="30">Moyenne (30 %)</option>
+            <option value="40">Grande (40 %)</option>
+            <option value="50">Très grande (50 %)</option>
+          </select></label>
+        <label>Coin
+          <select id="ws-coin">
+            <option value="bas-gauche">En bas à gauche</option>
+            <option value="bas-droite">En bas à droite</option>
+            <option value="haut-gauche">En haut à gauche</option>
+            <option value="haut-droite">En haut à droite</option>
+          </select></label>
+      </div>
     </div>
   </div>
 
@@ -174,7 +194,8 @@ header('Cache-Control: no-store, max-age=0');
       valeur affichée aux pilotes est celle que vous saisissez.</li>
     <li>Choisissez des repères bien répartis en distance (proche, moyen, lointain) et dans plusieurs directions.</li>
     <li><b>Encadrer la manche à air</b> : tracez un rectangle autour d'elle, assez large pour qu'elle y reste
-      visible quand elle bouge. Faites glisser le cadre pour le déplacer.</li>
+      visible quand elle bouge. Faites glisser le cadre pour le déplacer. Choisissez ensuite la taille de la
+      vignette et son coin : le cadre jaune pointillé montre la place qu'elle occupera sur la webcam.</li>
     <li>Un repère placé dans une zone masquée ne se voit pas sur la webcam : la page le signale.</li>
     <li>Après un déplacement de la caméra, les repères se décalent : revenez ici les replacer.</li>
   </ul>
@@ -190,6 +211,9 @@ header('Cache-Control: no-store, max-age=0');
 
   let points = initial.points.map(p => ({ nom: p.nom, km: String(p.km).replace('.', ','), x: p.x, y: p.y }));
   let manche = initial.manche;
+  // Taille et coin de la vignette : gardés même si on retrace le cadre.
+  let wsTaille = manche?.taille ?? <?= $js(REPERES_WS_TAILLE) ?>;
+  let wsCoin = manche?.coin ?? <?= $js(REPERES_WS_COIN) ?>;
   let sel = -1;
   let mode = null;   // 'add' | 'ws' | null
   let drag = null;
@@ -244,6 +268,15 @@ header('Cache-Control: no-store, max-age=0');
     if (manche) {
       el('rect', { x: X(manche.x), y: Y(manche.y), width: X(manche.w), height: Y(manche.h),
                    class: 'ws', 'data-ws': '1' }, layer);
+      // Place de la vignette sur la webcam (même calcul que index.php : largeur
+      // en % de l'image, hauteur au rapport du cadre, marges des boutons).
+      const nw = photo.naturalWidth || 16, nh = photo.naturalHeight || 9;
+      const vw = X(wsTaille), vh = vw * (manche.h * nh) / (manche.w * nw || 1);
+      const m = 8, top = 16 + 40;
+      const vx = wsCoin.endsWith('gauche') ? m : r.width - m - vw;
+      const vy = wsCoin.startsWith('haut') ? top : r.height - m - vh;
+      el('rect', { x: vx, y: vy, width: vw, height: vh, class: 'ws-place' }, layer);
+      el('text', { x: vx + 6, y: vy + 15, class: 'ws-place-t' }, layer).textContent = 'Vignette';
     }
     points.forEach((p, i) => {
       const g = el('g', { class: 'pt' + (i === sel ? ' sel' : ''), 'data-i': i }, layer);
@@ -259,6 +292,9 @@ header('Cache-Control: no-store, max-age=0');
     $('frame-ws').classList.toggle('on', mode === 'ws');
     $('add').disabled = points.length >= MAX;
     $('del-ws').disabled = !manche;
+    $('ws-opts').hidden = !manche;
+    $('ws-taille').value = String(wsTaille);
+    $('ws-coin').value = wsCoin;
     drawVignette();
     state();
   }
@@ -327,7 +363,8 @@ header('Cache-Control: no-store, max-age=0');
   const savedMsg = $('saved');
   const payload = () => ({
     points: points.map(p => ({ nom: p.nom.trim(), km: kmOf(p.km), x: round(p.x), y: round(p.y) })),
-    manche: manche && { x: round(manche.x), y: round(manche.y), w: round(manche.w), h: round(manche.h) },
+    manche: manche && { x: round(manche.x), y: round(manche.y), w: round(manche.w), h: round(manche.h),
+                        taille: wsTaille, coin: wsCoin },
   });
   let savedState = JSON.stringify(payload());
   let saving = false;
@@ -428,6 +465,8 @@ header('Cache-Control: no-store, max-age=0');
   // ---- Boutons ----
   $('add').addEventListener('click', () => { mode = mode === 'add' ? null : 'add'; render(); });
   $('frame-ws').addEventListener('click', () => { mode = mode === 'ws' ? null : 'ws'; render(); });
+  $('ws-taille').addEventListener('change', (e) => { wsTaille = Number(e.target.value); render(); });
+  $('ws-coin').addEventListener('change', (e) => { wsCoin = e.target.value; render(); });
   $('del-ws').addEventListener('click', () => { manche = null; render(); });
   $('save').addEventListener('click', save);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode) { mode = null; render(); } });

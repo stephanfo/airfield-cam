@@ -20,6 +20,11 @@ declare(strict_types=1);
 const REPERES_MAX = 30;
 const REPERE_NOM_MAX = 60;
 const REPERE_KM_MAX = 300;
+/** Vignette de la manche à air : largeur en % de l'image, et coin. */
+const REPERES_WS_TAILLES = [20, 30, 40, 50];
+const REPERES_WS_TAILLE  = 30;
+const REPERES_WS_COINS   = ['bas-gauche', 'bas-droite', 'haut-gauche', 'haut-droite'];
+const REPERES_WS_COIN    = 'bas-gauche';
 
 function reperes_store_path(): string
 {
@@ -42,7 +47,7 @@ function reperes_num(mixed $v, float $min, float $max): ?float
  * distances au dixième de km, noms sans caractère de contrôle. Une liste vide
  * et une manche absente sont permises : retirer un repère ne cache rien.
  *
- * @return array{points:list<array{nom:string,km:float,x:float,y:float}>,manche:?array{x:float,y:float,w:float,h:float}}|null
+ * @return array{points:list<array{nom:string,km:float,x:float,y:float}>,manche:?array{x:float,y:float,w:float,h:float,taille:int,coin:string}}|null
  */
 function reperes_normalize(mixed $input): ?array
 {
@@ -87,7 +92,14 @@ function reperes_normalize(mixed $input): ?array
             || $x + $w > 100.05 || $y + $h > 100.05) {
             return null;
         }
-        $manche = ['x' => round($x, 1), 'y' => round($y, 1), 'w' => round($w, 1), 'h' => round($h, 1)];
+        // Taille et coin de la vignette : facultatifs (défauts), listes fermées.
+        $taille = $m['taille'] ?? REPERES_WS_TAILLE;
+        $coin = $m['coin'] ?? REPERES_WS_COIN;
+        if (!in_array($taille, REPERES_WS_TAILLES, true) || !in_array($coin, REPERES_WS_COINS, true)) {
+            return null;
+        }
+        $manche = ['x' => round($x, 1), 'y' => round($y, 1), 'w' => round($w, 1), 'h' => round($h, 1),
+                   'taille' => $taille, 'coin' => $coin];
     }
     return ['points' => $points, 'manche' => $manche];
 }

@@ -145,7 +145,10 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 ### `reperes.php` — repères de visibilité (droit `admin`)
 - Points nommés avec leur distance depuis la caméra, et rectangle autour de
   la manche à air, en % de l'image. Enregistrés dans `data/reperes.json`
-  (`{points: [{nom, km, x, y}], manche: {x, y, w, h} | null}`).
+  (`{points: [{nom, km, x, y}], manche: {x, y, w, h, taille, coin} | null}`).
+  `taille` : largeur de la vignette en % de l'image (20, 30, 40 ou 50 ;
+  30 par défaut) ; `coin` : `bas-gauche` (défaut), `bas-droite`,
+  `haut-gauche` ou `haut-droite`. Absents d'un ancien fichier → défauts.
 - `POST` : mêmes contrôles anti-CSRF que `mask.php` (`admin_json_input`,
   dans `lib_access.php`) ; `reperes_normalize` (≤ 30 repères, nom 1–60
   caractères sans caractère de contrôle, distance 0,1–300 km arrondie au

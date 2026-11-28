@@ -387,7 +387,8 @@ supprimer revient à `PRIVACY_MASK`.
    Géoportail). Viser des repères proches, moyens et lointains, dans
    plusieurs directions.
 3. **Encadrer la manche à air** : un rectangle assez large pour qu'elle y
-   reste quand elle bouge.
+   reste quand elle bouge. Choisir ensuite la taille de la vignette agrandie
+   et son coin (le cadre jaune pointillé en montre la place).
 4. **Enregistrer** : écrit `data/reperes.json`, affiché tout de suite.
 
 Les adhérents voient les repères sur l'image (bouton « Repères » ou touche
