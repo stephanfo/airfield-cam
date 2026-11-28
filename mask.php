@@ -173,7 +173,7 @@ header('Cache-Control: no-store, max-age=0');
 
   <ul class="help">
     <li><b>Nouvelle zone</b> : cliquez les sommets un à un, puis <b>Terminer la zone</b> (ou cliquez le premier sommet, ou Entrée). Échap annule.</li>
-    <li>Cliquez une zone pour la sélectionner ; faites glisser la zone ou ses sommets pour l'ajuster.</li>
+    <li>Cliquez une zone pour la sélectionner ; faites glisser la zone ou ses sommets pour l'ajuster. Double-cliquez un bord pour y ajouter un sommet, un sommet pour le retirer (3 au moins).</li>
     <li>Une zone floue a un niveau, de léger à très fort : même léger, le flou rend un visage ou une plaque illisibles.</li>
     <li>Le flou affiché ici est indicatif : le rendu réel est fait par le serveur (« Masque en service » après enregistrement).</li>
     <li>Il faut au moins une zone pour enregistrer : retirer complètement le masque se fait dans <code>config.php</code>, en supprimant <code>data/mask.json</code>.</li>
@@ -323,9 +323,16 @@ header('Cache-Control: no-store, max-age=0');
   }
 
   // ---- Pointeur ----
+  let lastDown = null;   // { t, x, y } du dernier appui, pour le double-clic
   svg.addEventListener('pointerdown', (e) => {
     if (serverView) return;
     const p = pos(e);
+    if (!draft) {
+      const dbl = lastDown && e.timeStamp - lastDown.t < 400
+        && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 6;
+      lastDown = dbl ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
+      if (dbl && editVertex(e)) return;
+    }
     if (draft) {
       // Un point déjà posé se déplace ; un clic sans mouvement sur le
       // premier (3 points ou plus) ferme la zone, au relâchement.
@@ -376,6 +383,41 @@ header('Cache-Control: no-store, max-age=0');
     }
     render();
   });
+  // Double-clic : sur un sommet, le retire (3 au moins) ; sur un bord, y
+  // insère un sommet. Distances en pixels écran (le repère est étiré).
+  // Détecté au pointerdown : render() remplace la cible entre l'appui et le
+  // relâchement, si bien que le navigateur n'émet ni click ni dblclick.
+  // Renvoie true si le double-clic a agi.
+  function editVertex(e) {
+    const r = svg.getBoundingClientRect();
+    const px = (q) => [q[0] / 100 * r.width, q[1] / 100 * r.height];
+    const m = [e.clientX - r.left, e.clientY - r.top];
+    const order = sel >= 0 ? [sel, ...zones.keys()].filter((v, i, a) => a.indexOf(v) === i) : [...zones.keys()];
+    for (const i of order) {
+      const P = zones[i].points;
+      const S = P.map(px);
+      const k = S.findIndex(s => Math.hypot(s[0] - m[0], s[1] - m[1]) <= 10);
+      if (k >= 0) {
+        if (P.length > 3) P.splice(k, 1);
+        sel = i; drag = null; render();
+        return true;
+      }
+      let best = null;
+      S.forEach((a, j) => {
+        const b = S[(j + 1) % S.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+        const t = L ? Math.max(0, Math.min(1, ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / L)) : 0;
+        const d = Math.hypot(a[0] + t * dx - m[0], a[1] + t * dy - m[1]);
+        if (d <= 12 && (!best || d < best.d)) best = { d, j };
+      });
+      if (best) {
+        P.splice(best.j + 1, 0, pos(e));
+        sel = i; drag = null; render();
+        return true;
+      }
+    }
+    return false;
+  }
   const endDrag = () => { drag = null; };
   svg.addEventListener('pointerup', () => {
     const closing = drag && drag.draft === 0 && !drag.moved && draft && draft.length >= 3;
