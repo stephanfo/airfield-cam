@@ -223,6 +223,10 @@ curl -s -D - -o /dev/null "$URL/image.php?f=$RECENTE_REL&t=$BUR" | grep -i '^cac
 echo "[5] Oublier ce lien"
 curl -s -D - -o /dev/null -b "$J" "$URL/?oublier=1" | grep -qi '^set-cookie: webcam_acces=deleted' \
     && ok 'cookie effacé' || ko 'cookie non effacé'
+curl -s "$URL/?t=$ADH" | grep -q 'href="?oublier=1"' \
+    && ko 'bouton Oublier affiché à un jeton sans droit' || ok 'pas de bouton Oublier sans droit'
+curl -s "$URL/?t=$BUR" | grep -q 'href="?oublier=1"' \
+    && ok 'bouton Oublier affiché au jeton à droits' || ko 'bouton Oublier absent pour le jeton à droits'
 
 echo "[6] Mode public"
 ecrire_config public "$JETONS"

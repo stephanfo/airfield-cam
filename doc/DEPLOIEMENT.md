@@ -349,7 +349,8 @@ https://<domaine><base>?t=<jeton>
 
 À la première visite, le jeton passe dans un cookie d'un an et disparaît de
 la barre d'adresse. Sur un appareil partagé, le bouton « Oublier ce lien »
-l'efface.
+l'efface (affiché pour les jetons à droit historique, original ou admin ;
+sinon, ouvrir `<base>?oublier=1`).
 
 **Révoquer** : retirer la ligne de `ACCESS_TOKENS`. Les cookies qui portent
 ce jeton cessent de fonctionner à la requête suivante. Un jeton par usage

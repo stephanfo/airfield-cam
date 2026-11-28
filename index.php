@@ -54,7 +54,11 @@ $ui = [
     'admin'    => $rights['admin'],
     // Le jeton n'est rendu qu'à son porteur, pour l'URL stable latest.jpg.
     'token'    => $rights['token'],
-    'forget'   => $rights['name'] !== null,
+    // Bouton « Oublier ce lien » seulement si le jeton ouvre plus que la page
+    // publique : c'est là qu'un appareil partagé pose problème. ?oublier=1
+    // marche pour tous.
+    'forget'   => $rights['name'] !== null
+                  && ($rights['history'] || $rights['unmasked'] || $rights['admin']),
 ];
 
 // Repères de visibilité et cadrage de la manche à air (data/reperes.json,

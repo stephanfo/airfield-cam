@@ -139,7 +139,8 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
   (fenêtre + masque) ; un jeton inconnu est traité comme une absence de
   jeton (un vieux `?t=<horodatage>` servant de cache-buster ne casse pas).
 - Cookie portant un jeton révoqué : effacé au passage.
-- `?oublier=1` sur la page efface le cookie de l'appareil.
+- `?oublier=1` sur la page efface le cookie de l'appareil. Le bouton qui y
+  mène n'apparaît que si le jeton a un droit (historique, original ou admin).
 - Le droit `admin` donne aussi accès à l'original (l'éditeur le montre).
 
 ### `reperes.php` — repères de visibilité (droit `admin`)
