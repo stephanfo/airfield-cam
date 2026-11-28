@@ -178,6 +178,17 @@ php -r '$i = imagecreatefromjpeg($argv[1]); $o = imagecolorat($i, 50, 50) & 0xFF
 ls "$APP"/cache/*/"$RECENTE_REL" >/dev/null 2>&1 && ok 'version masquée mise en cache' || ko 'pas de cache écrit'
 [ "$(md5u -b "$J" "$URL/latest.php")" != "$(md5f "$APP/snap/$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | tail -2 | head -1)")" ] \
     && ok 'latest.php masqué' || ko 'latest.php sert l’original'
+# Repli de latest.php (dernière corrompue) : une candidate qui est un lien
+# symbolique vers un fichier hors de snap/ ne doit pas être servie. Image
+# « dehors » de 123 px de large, reconnaissable même masquée.
+php -r '$i = imagecreatetruecolor(123, 45); imagejpeg($i, $argv[1], 90);' "$TMP/dehors.jpg"
+LIEN="$(php -r 'date_default_timezone_set("Europe/Paris"); $ts = time() - 25;
+    echo date("Y/m/d", $ts) . "/cam_01_" . date("YmdHis", $ts) . ".jpg";')"
+ln -s "$TMP/dehors.jpg" "$APP/snap/$LIEN"
+curl -s -b "$J" "$URL/latest.php" -o "$TMP/latest-lien.jpg"
+php -r '$s = @getimagesize($argv[1]); exit($s && $s[0] !== 123 ? 0 : 1);' "$TMP/latest-lien.jpg" \
+    && ok 'repli de latest.php : lien hors snap/ ignoré' || ko 'LATEST.PHP SERT UN FICHIER HORS SNAP/'
+rm -f "$APP/snap/$LIEN"
 
 echo "[3] Entrées hostiles"
 attendre 404 'f=../config.php'           -b "$J" "$URL/image.php?f=../config.php"

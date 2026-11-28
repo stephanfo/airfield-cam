@@ -542,6 +542,20 @@ function snap_rel(string $absPath): string
 }
 
 /**
+ * Vrai si $path est un fichier dont le chemin résolu (`realpath`, liens
+ * symboliques suivis) reste sous snap_root(). Slash final : un dossier frère
+ * préfixé (/a/snapXXX) ne passe pas. Seul garde-fou de confinement de snap/ :
+ * resolve_snap_rel() et latest.php s'y fient.
+ */
+function snap_confined(string $path): bool
+{
+    $root = realpath(snap_root());
+    $real = realpath($path);
+    return $root !== false && $real !== false && is_file($real)
+        && str_starts_with($real, rtrim($root, '/') . '/');
+}
+
+/**
  * Résout un chemin relatif reçu d'un client (paramètre `f`) en image de
  * snap/, ou null. Toute entrée utilisateur passe par ici avant de toucher le
  * système de fichiers :
@@ -563,10 +577,7 @@ function resolve_snap_rel(string $rel): ?array
     if ($ts === null || date('Y/m/d', $ts) !== "$m[1]/$m[2]/$m[3]") {
         return null;
     }
-    $root = realpath(snap_root());
-    $real = realpath(snap_root() . '/' . $rel);
-    if ($root === false || $real === false || !is_file($real)
-        || !str_starts_with($real, rtrim($root, '/') . '/')) {
+    if (!snap_confined(snap_root() . '/' . $rel)) {
         return null;
     }
     // Chemin non résolu, comme ceux de list_day_dir() : snap_rel() et le
