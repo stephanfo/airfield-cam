@@ -3,7 +3,7 @@
  * reperes.php — éditeur des repères de visibilité et du cadrage de la manche
  * à air (droit `admin`).
  *
- * Affiche la dernière image telle que la reçoivent les adhérents (masquée),
+ * Affiche la dernière image (ou une image choisie de l'archive) telle que la reçoivent les adhérents (masquée),
  * permet d'y poser des points nommés avec leur distance et d'encadrer la
  * manche à air, puis les enregistre : POST JSON vers cette même page, écrit
  * data/reperes.json (voir lib_reperes.php). Affichage seulement : le masque
@@ -75,7 +75,7 @@ header('Cache-Control: no-store, max-age=0');
   h2 { font-size: .95rem; margin: 1.25rem 0 .5rem; }
   p.intro { margin: 0 0 1rem; color: var(--faible); font-size: .9rem; }
   .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
-  button, a.btn, input {
+  button, a.btn, select, input:not([type=range]) {
     font: inherit; font-size: .9rem; border-radius: 8px;
     border: 1px solid var(--bordure); background: var(--surface); color: var(--texte);
     padding: .45rem .8rem;
@@ -85,6 +85,11 @@ header('Cache-Control: no-store, max-age=0');
   button:disabled { opacity: .45; cursor: default; }
   button.on { outline: 2px solid var(--vert); }
   .status { font-size: .85rem; color: var(--faible); }
+  /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
+  .bar button, .bar a.btn, .bar select { box-sizing: border-box; height: 2.35rem; padding-block: 0;
+    display: inline-flex; align-items: center; }
+  .choix label { font-size: .9rem; font-weight: 600; }
+  .choix input[type=range] { flex: 1 1 12rem; max-width: 28rem; accent-color: var(--vert); }
   .warn { color: var(--alerte); font-size: .85rem; }
   .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
            user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -131,6 +136,14 @@ header('Cache-Control: no-store, max-age=0');
     <button class="primary" id="save" disabled>Enregistrer</button>
     <a class="btn" href="./">Retour à la webcam</a>
     <span class="status" id="status"></span>
+  </div>
+  <!-- Image de travail : la dernière par défaut ; une image de jour de
+       l'archive quand il fait nuit. Les repères valent pour toutes. -->
+  <div class="bar choix">
+    <label for="jour">Image</label>
+    <select id="jour"><option value="">Dernière image</option></select>
+    <input type="range" id="curseur" min="0" max="0" value="0" hidden aria-label="Heure de l'image">
+    <span class="status" id="heure"></span>
   </div>
 
   <div class="layout">
@@ -418,6 +431,63 @@ header('Cache-Control: no-store, max-age=0');
   $('del-ws').addEventListener('click', () => { manche = null; render(); });
   $('save').addEventListener('click', save);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mode) { mode = null; render(); } });
+
+  // --- Image de travail (comme l'éditeur de masque). `chosen` : URL relative
+  // venue d'images.php, ou null pour la dernière image. Toujours masquée :
+  // les repères se posent sur ce que voient les adhérents.
+  let chosen = null;
+  let dayImgs = [];
+  const jourSel = $('jour'), curseur = $('curseur'), heure = $('heure');
+  // Jeton repris de ?t= : la page peut être ouverte sans cookie.
+  const tok = new URLSearchParams(location.search).get('t');
+  const withTok = (u) => (tok ? u + '&t=' + encodeURIComponent(tok) : u);
+  function showPhoto() {
+    photo.src = withTok(chosen ? chosen + '&o=0' : 'latest.php?o=0&_=' + Date.now());
+  }
+  const listUrl = (q) => 'images.php?' + new URLSearchParams(tok ? { ...q, t: tok } : q);
+  const fmtDay = (d) => new Date(d + 'T12:00').toLocaleDateString('fr-FR',
+    { weekday: 'short', day: 'numeric', month: 'short' });
+  function pick() {
+    const i = dayImgs[Number(curseur.value)];
+    if (!i) return;
+    chosen = i.url;
+    heure.textContent = i.time.slice(0, 5);
+    showPhoto();
+  }
+  async function loadDay() {
+    const v = jourSel.value;
+    dayImgs = [];
+    curseur.hidden = true;
+    heure.textContent = '';
+    if (v === '') { chosen = null; showPhoto(); return; }
+    heure.textContent = 'Chargement…';
+    try {
+      const r = await fetch(listUrl(v === 'fenetre' ? {} : { date: v, from: '00:00', to: '23:59' }),
+        { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('Erreur ' + r.status);
+      dayImgs = (await r.json()).images || [];
+    } catch (e) { heure.textContent = 'Échec : ' + e.message; return; }
+    if (jourSel.value !== v) return;           // un autre choix entre-temps
+    if (!dayImgs.length) { heure.textContent = 'Aucune image ce jour-là'; return; }
+    // Par défaut, l'image la plus proche de midi : c'est le jour qu'on cherche.
+    const ecart = (t) => { const d = new Date(t * 1000); return Math.abs(d.getHours() * 60 + d.getMinutes() - 720); };
+    let best = 0;
+    dayImgs.forEach((i, k) => { if (ecart(i.ts) < ecart(dayImgs[best].ts)) best = k; });
+    curseur.max = String(dayImgs.length - 1);
+    curseur.value = String(best);
+    curseur.hidden = dayImgs.length < 2;
+    pick();
+  }
+  if (tok) showPhoto();   // le src du HTML ne porte pas le jeton
+  jourSel.addEventListener('change', loadDay);
+  curseur.addEventListener('input', pick);
+  // Jours de l'archive (droit history) ; sans lui, la fenêtre récente seule.
+  fetch(listUrl({}), { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    const days = Array.isArray(j.days) ? j.days.slice().reverse() : null;
+    const opts = days ? days.map(d => [d, fmtDay(d)]) : [['fenetre', 'Fenêtre récente']];
+    for (const [v, t] of opts) jourSel.append(new Option(t, v));
+  }).catch(() => {});
 
   photo.addEventListener('load', render);
   window.addEventListener('resize', render);
