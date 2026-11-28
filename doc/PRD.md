@@ -175,7 +175,7 @@ et deux mesures s'ajoutent :
 | Sans jeton | 404 générique : rien ne révèle la webcam. |
 | Lien | Le jeton de l'URL devient un cookie (1 an) puis disparaît de la barre d'adresse. Bouton « Oublier ce lien ». |
 | Masque | Zones dessinées dans un éditeur visuel (droit admin), qui génère la config. Appliqué côté serveur. |
-| Historique | Onglet « Historique » (droit dédié) : un jour et une plage horaire, rejoués par le lecteur du timelapse. Plage longue échantillonnée. Profondeur = rétention, égale par défaut à la fenêtre pour ne pas trahir l'option. |
+| Historique | Onglet « Historique » (droit dédié) : frise de disponibilité sur toute la rétention (densité d'images, trous), plage choisie en glissant sur la frise ou par champs début/fin, sur plusieurs jours si besoin, rejouée par le lecteur du timelapse. Plage longue échantillonnée. Profondeur = rétention, égale par défaut à la fenêtre pour ne pas trahir l'option. |
 | Original | Jeton `unmasked` : vue masquée par défaut à chaque ouverture (choix non mémorisé), bascule vers l'original. *(Révisé le 2026-11-27 : l'original était affiché par défaut.)* |
 | Mode discret (admin) | Un jeton `admin` ouvre la page comme un adhérent : vue masquée, ni onglet Historique, ni bascule, ni lien vers l'éditeur, ni URL stable (elle affiche le jeton). Un petit lien « Admin » dans le pied de page les révèle ; le refermer rend l'aspect adhérent. Rien n'est mémorisé ; le cookie (1 an) ne change pas. |
 | Téléchargement | L'image affichée se télécharge dans tous les modes, masquée ou non selon les droits. |
@@ -188,7 +188,9 @@ et deux mesures s'ajoutent :
       `latest.jpg`, l'éditeur.
 - [ ] Jeton adhérent : Live + Timelapse, images masquées, ni original ni
       historique (même en devinant une URL).
-- [ ] Jeton historique : onglet Historique sur toute la rétention.
+- [ ] Jeton historique : onglet Historique sur toute la rétention ; la frise
+      montre les trous ; une plage sur plusieurs jours se rejoue d'un bout à
+      l'autre.
 - [ ] Jeton original : vue masquée à l'ouverture, bascule vers l'original.
 - [ ] Jeton admin : page identique à celle d'un adhérent à l'ouverture ;
       le lien « Admin » du pied de page révèle ses contrôles.

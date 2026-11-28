@@ -615,6 +615,62 @@ function list_days(): array
     return $out;
 }
 
+/** Tailles de tranche possibles pour la frise de disponibilité (s). */
+const DISPO_BUCKETS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+/** Nombre de tranches visé au plus : assez fin pour voir un trou, lisible sur mobile. */
+const DISPO_MAX_BUCKETS = 288;
+
+/**
+ * Disponibilité des images, pour la frise de l'historique : nombre d'images
+ * par tranche régulière, de la plus ancienne image conservée à l'ancre.
+ * L'heure vient du nom de fichier, comme partout. Les tranches sont alignées
+ * sur l'heure locale du site (une tranche d'1 h commence à hh:00), et leur
+ * taille s'adapte à la durée couverte (au plus DISPO_MAX_BUCKETS tranches).
+ *
+ * Réservé au droit `history` : la frise révèle l'étendue de l'archive.
+ *
+ * @return array{start:int,bucket:int,counts:array<int,int>,total:int,first_ts:?int,last_ts:?int}
+ */
+function availability(int $anchor): array
+{
+    $days = list_days();
+    $empty = ['start' => $anchor, 'bucket' => DISPO_BUCKETS[0], 'counts' => [],
+              'total' => 0, 'first_ts' => null, 'last_ts' => null];
+    if ($days === []) {
+        return $empty;
+    }
+    [$y, $m, $d] = array_map('intval', explode('-', $days[0]));
+    $from = mktime(0, 0, 0, $m, $d, $y);
+    if ($from === false || $from > $anchor) {
+        return $empty;
+    }
+    $imgs = list_window($anchor - $from, $anchor);
+    if ($imgs === []) {
+        return $empty;
+    }
+    $first = $imgs[0]['ts'];
+    $last = $imgs[count($imgs) - 1]['ts'];
+
+    $bucket = DISPO_BUCKETS[count(DISPO_BUCKETS) - 1];
+    foreach (DISPO_BUCKETS as $b) {
+        if (intdiv($last - $first, $b) + 1 <= DISPO_MAX_BUCKETS) {
+            $bucket = $b;
+            break;
+        }
+    }
+    // Alignement local : décalage UTC du début (un changement d'heure dans
+    // la plage décale les tranches suivantes d'une heure, sans conséquence
+    // pour une frise).
+    $off = (int)date('Z', $first);
+    $start = intdiv($first + $off, $bucket) * $bucket - $off;
+    $counts = array_fill(0, intdiv($last - $start, $bucket) + 1, 0);
+    foreach ($imgs as $i) {
+        $counts[intdiv($i['ts'] - $start, $bucket)]++;
+    }
+    return ['start' => $start, 'bucket' => $bucket, 'counts' => $counts,
+            'total' => count($imgs), 'first_ts' => $first, 'last_ts' => $last];
+}
+
 /**
  * Cleanup paresseux, throttlé à un passage par minute : supprime les images
  * plus vieilles que la rétention par rapport à l'ancre (voir cleanup_old),

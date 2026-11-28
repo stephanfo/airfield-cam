@@ -55,7 +55,16 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 ### `index.php` — page principale
 - Sert le HTML/CSS/JS.
 - À l'ouverture : affiche la dernière image (via `latest.php`).
-- JS pilote les deux modes (Live image / Timelapse), bascule sans recharger.
+- JS pilote les modes (Live / Timelapse / Historique), bascule sans recharger.
+- Historique (droit `history`) : une **frise de disponibilité** sur toute
+  l'archive (`images.php?dispo=1`) — barres = images par tranche, tranches
+  vides hachurées (trous), résumé « N images, du … au …, k trous » —, la plage
+  chargée en voile bleu et l'image affichée en trait vert. Glisser sur la
+  frise choisit une plage, sur plusieurs jours si besoin ; un clic dans la
+  plage chargée saute à l'image la plus proche, ailleurs il charge l'heure
+  autour du clic. Champs début/fin (`datetime-local`, fuseau du site)
+  synchronisés et raccourcis 1 h / 6 h / 24 h / Tout. La plage est relue avec
+  `start`/`end` ; au-delà de `MAX_IMAGES`, échantillonnage régulier.
 
 ### `latest.php` — URL stable, endpoint qui streame
 - Trouve la dernière image et la renvoie en flux
@@ -102,7 +111,9 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 
 ### `images.php` — endpoint JSON
 - Scanne la fenêtre de la dernière heure (ou, avec le droit `history`, une
-  plage d'un jour : `?date=AAAA-MM-JJ&from=HH:MM&to=HH:MM`).
+  plage d'un jour : `?date=AAAA-MM-JJ&from=HH:MM&to=HH:MM`, ou une plage
+  libre sur plusieurs jours : `?start=AAAA-MM-JJTHH:MM&end=AAAA-MM-JJTHH:MM`).
+- Avec `dispo=1` (droit `history`), ajoute la frise de disponibilité.
 - Renvoie un tableau ordonné (ancien → récent).
 - Sert de source à la vue timelapse et au refresh de l'image courante.
 - Déclenche le cleanup paresseux (voir §5).
@@ -243,7 +254,21 @@ Réponse `application/json` :
   donne alors le nombre d'images de la plage.
 - Avec le droit `history` seulement : `days` (jours disponibles,
   `AAAA-MM-JJ`) et, sur une plage, `sampled` (`null` si non échantillonnée).
-  Sans ce droit, `date`/`from`/`to` → 403 ; une plage mal formée → 400.
+  Sans ce droit, `date`/`from`/`to`, `start`/`end` et `dispo` → 403 ; une
+  plage mal formée, une fin avant le début ou un mélange `date` + `start`
+  → 400.
+- Plage libre `start`/`end` : heure locale du site (format d'un
+  `<input type="datetime-local">`), fin incluse jusqu'à `:59`. Elle est
+  ramenée à l'archive réelle (début ≥ minuit du plus ancien jour, fin ≤
+  maintenant + tolérance d'horloge) : le parcours jour par jour ne dépend pas
+  d'une plage arbitrairement longue.
+- `dispo` (avec `dispo=1`) : `{"start", "bucket", "counts", "total",
+  "first_ts", "last_ts"}` — nombre d'images par tranche de `bucket`
+  secondes à partir de `start`, de la plus ancienne image à l'ancre. La
+  taille de tranche s'adapte à la durée (1 min à 1 jour, au plus ~288
+  tranches) et s'aligne sur l'heure locale. Heure tirée du nom de fichier.
+  Le coût est un parcours de l'archive : la page ne le demande qu'à
+  l'ouverture de l'Historique et à chaque plage chargée.
 - `v` = empreinte du masque (change l'URL quand le masque change).
 - Les images s'affichent avec `&o=0|1` ajouté par la page pour un jeton
   `unmasked`, afin qu'une URL désigne toujours le même contenu.

@@ -9,6 +9,9 @@
  *   images.php                                  fenêtre timelapse courante
  *   images.php?date=AAAA-MM-JJ&from=HH:MM&to=HH:MM
  *                                               plage d'un jour (droit history)
+ *   images.php?start=AAAA-MM-JJTHH:MM&end=AAAA-MM-JJTHH:MM
+ *                                               plage sur plusieurs jours (history)
+ *   images.php?dispo=1                          + frise de disponibilité (history)
  *
  * Copyright (C) 2026 Stephanfo
  *
@@ -49,10 +52,17 @@ $anchor = anchor_ts($last, $now);
 
 $range = null;
 $sampled = null;   // nombre d'images de la plage, si elle a été échantillonnée
-if (isset($_GET['date']) || isset($_GET['from']) || isset($_GET['to'])) {
-    if (!$rights['history']) {
-        $fail(403, 'Historique non autorisé pour ce jeton.');
-    }
+$byDay  = isset($_GET['date']) || isset($_GET['from']) || isset($_GET['to']);
+$bySpan = isset($_GET['start']) || isset($_GET['end']);
+$dispo  = isset($_GET['dispo']);
+if (($byDay || $bySpan || $dispo) && !$rights['history']) {
+    $fail(403, 'Historique non autorisé pour ce jeton.');
+}
+if ($byDay && $bySpan) {
+    $fail(400, 'Choisir date/from/to ou start/end, pas les deux.');
+}
+if ($byDay) {
+    // Plage d'un jour : date=AAAA-MM-JJ&from=HH:MM&to=HH:MM.
     $date = $_GET['date'] ?? '';
     $from = $_GET['from'] ?? '00:00';
     $to   = $_GET['to'] ?? '23:59';
@@ -69,6 +79,32 @@ if (isset($_GET['date']) || isset($_GET['from']) || isset($_GET['to'])) {
         $fail(400, "L'heure de fin doit suivre l'heure de début.");
     }
     $range = [$start, $end];
+} elseif ($bySpan) {
+    // Plage libre, sur plusieurs jours : start=AAAA-MM-JJTHH:MM&end=…
+    // (heure locale du site, format d'un <input type="datetime-local">).
+    $parse = static function (mixed $v, int $sec): ?int {
+        if (!is_string($v)
+            || preg_match('/^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)$/', $v, $m) !== 1
+            || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+            return null;
+        }
+        $ts = mktime((int)$m[4], (int)$m[5], $sec, (int)$m[2], (int)$m[3], (int)$m[1]);
+        return $ts === false ? null : $ts;
+    };
+    $start = $parse($_GET['start'] ?? null, 0);
+    $end   = $parse($_GET['end'] ?? null, 59);
+    if ($start === null || $end === null) {
+        $fail(400, 'Paramètres attendus : start=AAAA-MM-JJTHH:MM, end=AAAA-MM-JJTHH:MM.');
+    }
+    if ($end < $start) {
+        $fail(400, 'La fin doit suivre le début.');
+    }
+    // Bornes ramenées à l'archive réelle : le parcours jour par jour de
+    // list_window ne doit pas dépendre d'une plage arbitrairement longue.
+    $days = list_days();
+    $floor = $days === [] ? $anchor
+        : (int)mktime(0, 0, 0, (int)substr($days[0], 5, 2), (int)substr($days[0], 8, 2), (int)substr($days[0], 0, 4));
+    $range = [max($start, $floor), min($end, $now + FUTURE_TOLERANCE_SECONDS)];
 }
 
 if ($range === null) {
@@ -82,7 +118,7 @@ if ($range === null) {
     }
 } else {
     [$start, $end] = $range;
-    $imgs = list_window($end - $start, $end);
+    $imgs = $end < $start ? [] : list_window($end - $start, $end);
     // Plage longue : échantillonnage régulier plutôt que troncature — une
     // journée entière se rejoue en accéléré, du début à la fin.
     $n = count($imgs);
@@ -119,6 +155,10 @@ if ($rights['history']) {
     $payload['days'] = list_days();
     if ($range !== null) {
         $payload['sampled'] = $sampled;
+    }
+    if ($dispo) {
+        // Frise de disponibilité (voir availability()).
+        $payload['dispo'] = availability($anchor);
     }
 }
 

@@ -45,7 +45,7 @@ BUR='bureau0123456789abcdef0000'
 # config.php de test : variantes par mode / masque / jetons.
 ecrire_config() {  # ecrire_config <mode> [jetons-php]
     sed -e "s/^const ACCESS_MODE = .*/const ACCESS_MODE = '$1';/" \
-        -e "s/^const RETENTION_SECONDS = .*/const RETENTION_SECONDS = 86400;/" \
+        -e "s/^const RETENTION_SECONDS = .*/const RETENTION_SECONDS = 172800;/" \
         -e "s/^const MAX_IMAGES = .*/const MAX_IMAGES = 5;/" \
         "$APP/config.example.php" > "$APP/config.php"
     php -r '
@@ -90,6 +90,19 @@ php -r '
 CORROMPUE_REL="$(sed "s|^$APP/snap/||" "$TMP/corrompue.txt")"
 VIEILLE_REL="$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | head -1)"
 RECENTE_REL="$(cd "$APP/snap" && find . -name '*.jpg' | sed 's|^\./||' | sort | sed -n 2p)"
+
+# Une image d'hier (30 h : toujours un autre jour calendaire), dans la
+# rétention de test (48 h) : plage sur plusieurs jours et frise. Créée après
+# le calcul de VIEILLE_REL / RECENTE_REL pour ne pas les déplacer.
+HIER_TS="$(php -r 'echo time() - 30 * 3600;')"
+HIER_REL="$(php -r '
+    date_default_timezone_set("Europe/Paris");
+    $ts = (int)$argv[2]; $rel = date("Y/m/d", $ts) . "/cam_01_" . date("YmdHis", $ts) . ".jpg";
+    @mkdir(dirname($argv[1] . "/snap/" . $rel), 0777, true);
+    $im = imagecreatetruecolor(400, 300); imagejpeg($im, $argv[1] . "/snap/" . $rel, 90);
+    echo $rel;' "$APP" "$HIER_TS")"
+HIER_JOUR="$(echo "$HIER_REL" | cut -d/ -f1-3 | tr / -)"
+AUJ_JOUR="$(echo "$RECENTE_REL" | cut -d/ -f1-3 | tr / -)"
 
 # Un dossier de cache d'une ancienne empreinte : le premier passage du
 # cleanup doit le supprimer, même sur une requête sans jeton.
@@ -147,6 +160,9 @@ attendre 404 'image hors fenêtre (2 h)'  -b "$J" "$URL/image.php?f=$VIEILLE_REL
 attendre 403 'original demandé (o=1)'    -b "$J" "$URL/image.php?f=$RECENTE_REL&o=1"
 attendre 403 'latest.php original'       -b "$J" "$URL/latest.php?o=1"
 attendre 403 'historique (date=)'        -b "$J" "$URL/images.php?date=2026-01-01"
+attendre 403 'historique (start=/end=)'  -b "$J" "$URL/images.php?start=${HIER_JOUR}T00:00&end=${AUJ_JOUR}T23:59"
+attendre 403 'disponibilité (dispo=)'    -b "$J" "$URL/images.php?dispo=1"
+attendre 404 'image d’hier (30 h)'       -b "$J" "$URL/image.php?f=$HIER_REL"
 attendre 404 'mask.php sans droit admin' -b "$J" "$URL/mask.php"
 attendre 503 'image corrompue : échec fermé, jamais l’original' -b "$J" "$URL/image.php?f=$CORROMPUE_REL"
 orig="$(md5f "$APP/snap/$RECENTE_REL")"
@@ -170,6 +186,12 @@ attendre 404 'f dans un dossier menteur' -b "$J" "$URL/image.php?f=2001/01/01/$(
 attendre 404 'f tableau'                 -b "$J" "$URL/image.php?f[]=x"
 attendre 400 'date invalide'             "$URL/images.php?t=$BUR&date=2026-02-31"
 attendre 400 'fin avant début'           "$URL/images.php?t=$BUR&date=2026-01-01&from=10:00&to=09:00"
+attendre 400 'start mal formé'           "$URL/images.php?t=$BUR&start=2026-01-01&end=2026-01-02T00:00"
+attendre 400 'start inexistant'          "$URL/images.php?t=$BUR&start=2026-02-30T00:00&end=2026-03-01T00:00"
+attendre 400 'start tableau'             "$URL/images.php?t=$BUR&start[]=x&end=2026-01-02T00:00"
+attendre 400 'end avant start'           "$URL/images.php?t=$BUR&start=2026-01-02T10:00&end=2026-01-01T10:00"
+attendre 400 'date et start mélangés'    "$URL/images.php?t=$BUR&date=2026-01-01&start=2026-01-01T00:00&end=2026-01-01T01:00"
+attendre 200 'plage démesurée bornée'    "$URL/images.php?t=$BUR&start=1000-01-01T00:00&end=9999-12-31T23:59"
 
 echo "[4] Jeton bureau (?t= sans cookie) — historique + original + admin"
 attendre 200 'image hors fenêtre (2 h)'  "$URL/image.php?f=$VIEILLE_REL&t=$BUR"
@@ -183,6 +205,18 @@ json="$(curl -s "$URL/images.php?t=$BUR&date=$day&from=00:00&to=23:59")"
 echo "$json" | php -r '$d = json_decode(stream_get_contents(STDIN), true);
     exit(count($d["images"]) === 5 && ($d["sampled"] ?? 0) > 5 && in_array($argv[1], $d["days"], true) ? 0 : 1);' "$day" \
     && ok 'historique : plage échantillonnée à MAX_IMAGES, jours listés' || ko "historique inattendu : $json"
+json="$(curl -s "$URL/images.php?t=$BUR&start=${HIER_JOUR}T00:00&end=${AUJ_JOUR}T23:59")"
+echo "$json" | php -r '$d = json_decode(stream_get_contents(STDIN), true); $i = $d["images"];
+    exit(count($i) === 5 && $d["sampled"] === 11 && $i[0]["ts"] === (int)$argv[1]
+         && $i[4]["ts"] > time() - 120 && str_starts_with($i[0]["url"], "image.php?f=") ? 0 : 1);' "$HIER_TS" \
+    && ok 'plage sur deux jours : d’hier à maintenant, échantillonnée' || ko "plage multi-jours inattendue : $json"
+attendre 200 'image d’hier (30 h)'       "$URL/image.php?f=$HIER_REL&t=$BUR"
+json="$(curl -s "$URL/images.php?t=$BUR&dispo=1")"
+echo "$json" | php -r '$d = json_decode(stream_get_contents(STDIN), true)["dispo"] ?? null;
+    exit($d !== null && $d["total"] === 11 && array_sum($d["counts"]) === 11 && $d["first_ts"] === (int)$argv[1]
+         && $d["start"] <= $d["first_ts"] && count($d["counts"]) <= 289
+         && in_array(0, $d["counts"], true) ? 0 : 1);' "$HIER_TS" \
+    && ok 'dispo : 11 images comptées, depuis hier, trous visibles' || ko "dispo inattendue : $json"
 curl -s -D - -o /dev/null "$URL/image.php?f=$RECENTE_REL&t=$BUR" | grep -i '^cache-control' | grep -q private \
     && ok 'Cache-Control private avec jeton' || ko 'Cache-Control non private'
 
@@ -197,6 +231,7 @@ attendre 200 'image récente sans jeton'  "$URL/image.php?f=$RECENTE_REL"
 attendre 404 'image hors fenêtre'        "$URL/image.php?f=$VIEILLE_REL"
 attendre 403 'original sans jeton'       "$URL/image.php?f=$RECENTE_REL&o=1"
 attendre 200 'jeton inconnu = anonyme'   "$URL/images.php?t=1234567890"
+attendre 403 'dispo sans jeton'          "$URL/images.php?dispo=1"
 # La plus récente est corrompue (upload en cours) : latest.php se rabat sur la
 # précédente, masquée, plutôt que d'échouer ou de servir l'original.
 attendre 200 'latest.php : repli sur l’image précédente' "$URL/latest.php"

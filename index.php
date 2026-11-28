@@ -5,7 +5,8 @@
  * Vue Live (dernière image, auto-refresh, download, URL stable pour applis),
  * mode Timelapse (rejeu de la dernière heure, lecture/pause, vitesse,
  * navigation pas-à-pas, slider) et, pour un jeton `history`, mode Historique
- * (même lecteur, sur un jour et une plage horaire choisis).
+ * (même lecteur, sur une plage choisie sur la frise de disponibilité ou par
+ * dates, éventuellement sur plusieurs jours).
  *
  * Accès : voir lib_access.php. En mode token, sans jeton valide, 404.
  * Le jeton reçu en `?t=` est déposé en cookie puis retiré de la barre
@@ -528,6 +529,31 @@ if (ACCESS_MODE !== 'token') {
     border-radius: 8px; padding: .4rem .5rem; min-height: 2.4rem;
   }
   .range .note { flex: 1 1 100%; font-size: .8rem; color: var(--texte-faible); }
+  .range .presets { display: inline-flex; gap: .25rem; align-self: center; }
+
+  /* --- Frise de disponibilité (historique) ---
+     Barres = nombre d'images par tranche ; tranche vide = trou (hachuré).
+     La plage sélectionnée est un voile bleu, l'image affichée un trait. */
+  .frise-tete { display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between;
+                font-size: .8rem; color: var(--texte-faible); margin-bottom: .4rem; }
+  .frise-survol { font-variant-numeric: tabular-nums; }
+  .frise {
+    position: relative; height: 56px; cursor: crosshair; touch-action: none; user-select: none;
+    border: 1px solid var(--bordure); border-radius: 6px; overflow: hidden;
+    background: repeating-linear-gradient(135deg, transparent 0 5px, var(--bordure) 5px 6px);
+  }
+  .frise svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .frise .plein { fill: var(--surface); }
+  .frise .barre { fill: var(--bleu); opacity: .55; }
+  .frise-sel { position: absolute; top: 0; bottom: 0; background: var(--bleu); opacity: .22;
+               border-left: 2px solid var(--bleu); border-right: 2px solid var(--bleu); pointer-events: none; }
+  .frise-curseur { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+                   background: var(--vert); pointer-events: none; }
+  .frise-axe { position: relative; height: 1.9rem; overflow: hidden; font-size: .7rem; color: var(--texte-faible);
+               font-variant-numeric: tabular-nums; margin-bottom: .6rem; }
+  .frise-axe span { position: absolute; top: 0; white-space: nowrap; line-height: 1;
+                    border-left: 1px solid var(--bordure); padding: .2rem 0 0 .2rem; }
+  .frise-axe span.jour { font-weight: 700; color: var(--texte); top: .85rem; }
 
   /* --- Outils (masque, éditeur, oubli du lien) --- */
   .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
@@ -785,13 +811,30 @@ if (ACCESS_MODE !== 'token') {
   </div>
 
 <?php if ($ui['history']): ?>
-  <!-- Sélecteur mode Historique : un jour, une plage horaire -->
+  <!-- Sélecteur mode Historique : frise de disponibilité + plage libre,
+       éventuellement sur plusieurs jours -->
   <div class="controls only-history">
+    <div class="frise-tete">
+      <span class="frise-resume" id="frise-resume">Chargement de la disponibilité…</span>
+      <span class="frise-survol" id="frise-survol" aria-live="polite"></span>
+    </div>
+    <div class="frise" id="frise" role="img" aria-label="Disponibilité des images"
+         title="Glisser pour choisir une plage ; cliquer dans la plage chargée pour y sauter">
+      <svg id="frise-barres" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="frise-sel" id="frise-sel" hidden></div>
+      <div class="frise-curseur" id="frise-curseur" hidden></div>
+    </div>
+    <div class="frise-axe" id="frise-axe" aria-hidden="true"></div>
     <form class="range" id="hist-form">
-      <label>Jour<input type="date" id="hist-date" required></label>
-      <label>De<input type="time" id="hist-from" value="00:00" required></label>
-      <label>À<input type="time" id="hist-to" value="23:59" required></label>
+      <label>Début<input type="datetime-local" id="hist-start" step="60" required></label>
+      <label>Fin<input type="datetime-local" id="hist-end" step="60" required></label>
       <button class="btn" type="submit">Afficher</button>
+      <span class="presets" id="hist-presets">
+        <button class="speed" type="button" data-s="3600">1 h</button>
+        <button class="speed" type="button" data-s="21600">6 h</button>
+        <button class="speed" type="button" data-s="86400">24 h</button>
+        <button class="speed" type="button" data-s="0">Tout</button>
+      </span>
       <span class="note" id="hist-note"></span>
     </form>
   </div>
@@ -980,6 +1023,7 @@ if (ACCESS_MODE !== 'token') {
       if (!r.ok) throw new Error(data.error || String(r.status));
       lastData = data;
       if (Array.isArray(data.days)) days = data.days;
+      if (data.dispo) { dispo = data.dispo; renderFrise(); }
       images = data.images || [];
       if (typeof data.now === 'number') {
         serverSkew = data.now - Math.floor(Date.now() / 1000);
@@ -1039,6 +1083,7 @@ if (ACCESS_MODE !== 'token') {
       dlFrame.hidden = true;
       document.getElementById('pos').textContent = '';
       document.getElementById('tl-counter').textContent = '0 / 0';
+      if (UI.history) drawCursor();
       return;
     }
     idx = Math.max(0, Math.min(i, images.length - 1));
@@ -1053,6 +1098,7 @@ if (ACCESS_MODE !== 'token') {
     const slider = document.getElementById('tl-slider');
     slider.max = String(images.length - 1);
     slider.value = String(idx);
+    if (UI.history) drawCursor();
   }
 
   function setPlaying(on) {
@@ -1118,46 +1164,249 @@ if (ACCESS_MODE !== 'token') {
   }
 
   // =================== MODE HISTORIQUE ===================
-  const histDate = document.getElementById('hist-date');
-  const histFrom = document.getElementById('hist-from');
-  const histTo   = document.getElementById('hist-to');
-  const histNote = document.getElementById('hist-note');
+  // Frise de disponibilité (images.php?dispo=1) + plage libre start/end,
+  // éventuellement sur plusieurs jours. Toutes les heures s'expriment dans
+  // le fuseau du site (tzParts / tzEpoch), comme côté serveur.
+  const histStart = document.getElementById('hist-start');
+  const histEnd   = document.getElementById('hist-end');
+  const histNote  = document.getElementById('hist-note');
+  const friseEl   = document.getElementById('frise');
+  const friseSvg  = document.getElementById('frise-barres');
+  const friseSel  = document.getElementById('frise-sel');
+  const friseCur  = document.getElementById('frise-curseur');
+  const friseAxe  = document.getElementById('frise-axe');
+  const friseRes  = document.getElementById('frise-resume');
+  const friseHov  = document.getElementById('frise-survol');
+  let dispo = null;           // {start, bucket, counts[], total, first_ts, last_ts}
+  let selRange = null;        // [début, fin] (epoch) de la plage chargée
+
+  // Epoch d'une date-heure locale du site « AAAA-MM-JJTHH:MM » (inverse de
+  // tzParts) : on part de la lecture UTC et on corrige du décalage observé,
+  // deux passes suffisent même autour d'un changement d'heure.
+  const utcOf = (date, hms) => {
+    const [y, mo, d] = date.split('-').map(Number);
+    const [h, mi, se = 0] = hms.split(':').map(Number);
+    return Date.UTC(y, mo - 1, d, h, mi, se) / 1000;
+  };
+  function tzEpoch(v) {
+    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(v || '');
+    if (!m) return null;
+    const want = utcOf(m[1], m[2]);
+    let ts = want;
+    for (let k = 0; k < 2; k++) {
+      const p = tzParts(ts);
+      ts += want - utcOf(p.date, p.hms);
+    }
+    return ts;
+  }
+  const tzLocal = (ts) => { const p = tzParts(ts); return p.date + 'T' + p.hm; };
+  const dayLabel = (date) => date.slice(8, 10) + '/' + date.slice(5, 7);
+  function durLabel(s) {
+    s = Math.max(0, Math.round(s / 60)) * 60;
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), mn = Math.floor(s % 3600 / 60);
+    const out = [];
+    if (d) out.push(d + ' j');
+    if (h) out.push(h + ' h');
+    if (mn && !d) out.push(mn + ' min');
+    return out.length ? out.join(' ') : 'moins d’1 min';
+  }
+
+  // Étendue de la frise et conversions position ↔ temps.
+  const friseT0 = () => dispo.start;
+  const friseT1 = () => dispo.start + dispo.counts.length * dispo.bucket;
+  const pct = (ts) => Math.max(0, Math.min(100, (ts - friseT0()) / (friseT1() - friseT0()) * 100));
+  function tAt(clientX) {
+    const r = friseEl.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    return Math.round(friseT0() + f * (friseT1() - friseT0()));
+  }
+  const hasDispo = () => dispo && dispo.counts.length > 0;
+
+  function renderFrise() {
+    if (!hasDispo()) {
+      friseSvg.innerHTML = '';
+      friseAxe.innerHTML = '';
+      friseRes.textContent = 'Aucune image conservée.';
+      drawSel(); drawCursor();
+      return;
+    }
+    const c = dispo.counts, n = c.length, max = Math.max(...c);
+    // Trou = tranche vide plus longue que 3 intervalles habituels entre
+    // images (sinon une caméra lente ferait des « trous » à chaque tranche).
+    const step = dispo.total > 1 ? (dispo.last_ts - dispo.first_ts) / (dispo.total - 1) : 0;
+    let parts = '', gaps = 0, longest = 0, run = 0;
+    for (let i = 0; i <= n; i++) {
+      if (i < n && c[i] === 0) { run++; continue; }
+      if (run && run * dispo.bucket > 3 * step) { gaps++; longest = Math.max(longest, run); }
+      run = 0;
+      if (i === n) break;
+      const h = Math.max(8, c[i] / max * 100);
+      parts += `<rect class="plein" x="${i}" y="0" width="1" height="100"/>`
+             + `<rect class="barre" x="${i}" y="${100 - h}" width="1" height="${h}"/>`;
+    }
+    friseSvg.setAttribute('viewBox', `0 0 ${n} 100`);
+    friseSvg.innerHTML = parts;
+    friseRes.textContent = `${dispo.total} images, du ${fmt(dispo.first_ts)} au ${fmt(dispo.last_ts)}`
+      + ` · tranches de ${durLabel(dispo.bucket)} · `
+      + (gaps ? `${gaps} trou${gaps > 1 ? 's' : ''} (le plus long : ${durLabel(longest * dispo.bucket)})`
+              : 'aucun trou');
+    friseEl.setAttribute('aria-label', 'Disponibilité des images : ' + friseRes.textContent);
+    renderAxe();
+    drawSel(); drawCursor();
+  }
+
+  // Graduations : heures locales espacées selon la largeur, et un repère
+  // par jour (à minuit). Au-delà de quelques jours, jours seuls.
+  function renderAxe() {
+    const t0 = friseT0(), t1 = friseT1(), span = t1 - t0;
+    const maxTicks = Math.max(2, Math.floor(friseEl.clientWidth / 70));
+    const hourSteps = [1, 2, 3, 6, 12];
+    const hs = hourSteps.find(k => span / (k * 3600) <= maxTicks);
+    const dayEvery = Math.max(1, Math.ceil(span / 86400 / maxTicks));
+    let html = '', dayIdx = 0, lastDay = null;
+    // Première heure pleine locale à partir de t0.
+    let t = tzEpoch(tzParts(t0).date + 'T' + tzParts(t0).hm.slice(0, 2) + ':00');
+    if (t < t0) t += 3600;
+    const first = tzParts(t0).date;
+    html += `<span class="jour" style="left:0%">${dayLabel(first)}</span>`;
+    lastDay = first;
+    for (; t < t1; t += 3600) {
+      const p = tzParts(t), h = Number(p.hm.slice(0, 2)), x = pct(t);
+      if (x > 96) break;
+      if (p.date !== lastDay) {
+        lastDay = p.date;
+        if (dayIdx++ % dayEvery === 0 && x > 6) html += `<span class="jour" style="left:${x}%">${dayLabel(p.date)}</span>`;
+      }
+      if (hs && h % hs === 0) html += `<span style="left:${x}%">${h}h</span>`;
+    }
+    friseAxe.innerHTML = html;
+  }
+
+  function drawSel() {
+    if (!hasDispo() || !selRange) { friseSel.hidden = true; return; }
+    const a = pct(selRange[0]), b = pct(selRange[1]);
+    friseSel.hidden = false;
+    friseSel.style.left = a + '%';
+    friseSel.style.width = Math.max(.3, b - a) + '%';
+  }
+  function drawCursor() {
+    if (!hasDispo() || mode() !== 'history' || !images.length) { friseCur.hidden = true; return; }
+    friseCur.hidden = false;
+    friseCur.style.left = pct(images[idx].ts) + '%';
+  }
+
+  function hoverInfo(ts) {
+    if (!hasDispo()) return '';
+    const i = Math.min(dispo.counts.length - 1, Math.floor((ts - dispo.start) / dispo.bucket));
+    const a = dispo.start + i * dispo.bucket, b = a + dispo.bucket;
+    const pa = tzParts(a), pb = tzParts(b), k = dispo.counts[i];
+    return `${dayLabel(pa.date)} ${pa.hm} → ${pb.date === pa.date ? '' : dayLabel(pb.date) + ' '}${pb.hm} · `
+      + (k ? `${k} image${k > 1 ? 's' : ''}` : 'aucune image');
+  }
+
+  // Plage → champs (à la minute ; la fin inclut sa minute entière, :59).
+  function setFields(a, b) {
+    histStart.value = tzLocal(a);
+    histEnd.value = tzLocal(b);
+  }
+
+  // Index de l'image la plus proche de ts dans images[] (trié).
+  function nearest(ts) {
+    let lo = 0, hi = images.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (images[mid].ts < ts) lo = mid + 1; else hi = mid;
+    }
+    if (lo > 0 && ts - images[lo - 1].ts < images[lo].ts - ts) lo--;
+    return lo;
+  }
+
+  // Glisser = nouvelle plage ; clic dans la plage chargée = saut dans la
+  // lecture ; clic ailleurs = une heure centrée sur le clic.
+  if (UI.history) {
+    let drag = null;
+    friseEl.addEventListener('pointerdown', (e) => {
+      if (!hasDispo() || e.button > 0) return;
+      friseEl.setPointerCapture(e.pointerId);
+      drag = { x0: e.clientX, t0: tAt(e.clientX), moved: false };
+    });
+    friseEl.addEventListener('pointermove', (e) => {
+      if (!hasDispo()) return;
+      const t = tAt(e.clientX);
+      friseHov.textContent = hoverInfo(t);
+      if (!drag) return;
+      if (Math.abs(e.clientX - drag.x0) > 4) drag.moved = true;
+      if (drag.moved) {
+        selRange = [Math.min(drag.t0, t), Math.max(drag.t0, t)];
+        setFields(selRange[0], selRange[1]);
+        drawSel();
+      }
+    });
+    friseEl.addEventListener('pointerleave', () => { if (!drag) friseHov.textContent = ''; });
+    friseEl.addEventListener('pointercancel', () => { drag = null; });
+    friseEl.addEventListener('pointerup', (e) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      const t = tAt(e.clientX);
+      if (d.moved) { setPlaying(false); loadHistory(); return; }
+      if (selRange && images.length && t >= selRange[0] && t <= selRange[1]) {
+        showFrame(nearest(t));
+        return;
+      }
+      const a = Math.max(friseT0(), Math.min(t - 1800, friseT1() - 3600));
+      setFields(a, a + 3540);
+      setPlaying(false);
+      loadHistory();
+    });
+    window.addEventListener('resize', () => { if (mode() === 'history' && hasDispo()) renderAxe(); });
+
+    // Raccourcis : les N dernières heures de l'archive, ou tout.
+    document.querySelectorAll('#hist-presets .speed').forEach(b => b.addEventListener('click', () => {
+      if (!hasDispo()) return;
+      const s = Number(b.dataset.s), end = dispo.last_ts;
+      setFields(s ? Math.max(dispo.first_ts, end - s + 60) : dispo.first_ts, end);
+      setPlaying(false);
+      loadHistory();
+    }));
+  }
 
   async function enterHistory() {
     setMode('history');
     emptyLabel = 'Aucune image sur cette plage';
     images = [];
     showFrame(0);
-    // Premier passage : bornes du sélecteur et plage par défaut — la dernière
-    // heure de la dernière image connue.
-    if (!histDate.value) {
-      await fetchList();
-      if (days.length) {
-        histDate.min = days[0];
-        histDate.max = days[days.length - 1];
-      }
-      if (lastTs !== null) {
-        const end = tzParts(lastTs);
-        const start = tzParts(lastTs - 3600);
-        histDate.value = end.date;
-        histFrom.value = start.date === end.date ? start.hm : '00:00';
-        histTo.value = end.hm;
+    // Premier passage : plage par défaut, la dernière heure de l'archive.
+    if (!histStart.value) {
+      await fetchList('?dispo=1');
+      if (hasDispo()) {
+        const end = dispo.last_ts;
+        setFields(Math.max(dispo.first_ts, end - 3540), end);
       }
     }
-    if (histDate.value) await loadHistory();
+    if (histStart.value) await loadHistory();
   }
 
   async function loadHistory() {
-    const q = new URLSearchParams({ date: histDate.value, from: histFrom.value, to: histTo.value });
+    const a = tzEpoch(histStart.value), b = tzEpoch(histEnd.value);
+    if (a === null || b === null || b < a) {
+      histNote.textContent = 'La fin doit suivre le début.';
+      return;
+    }
+    selRange = [a, b + 59];
+    drawSel();
+    // La frise est relue à chaque plage : elle suit les images arrivées
+    // depuis l'ouverture de l'onglet.
+    const q = new URLSearchParams({ start: histStart.value, end: histEnd.value, dispo: '1' });
     histNote.textContent = 'Chargement…';
     const ok = await fetchList('?' + q.toString());
+    const sur = ` (${durLabel(b + 60 - a)})`;
     if (!ok) {
       images = [];
       histNote.textContent = 'Plage invalide (la fin doit suivre le début).';
     } else if (lastData && lastData.sampled) {
-      histNote.textContent = `${images.length} images réparties sur les ${lastData.sampled} de la plage.`;
+      histNote.textContent = `${images.length} images réparties sur les ${lastData.sampled} de la plage${sur}.`;
     } else {
-      histNote.textContent = images.length ? `${images.length} images.` : '';
+      histNote.textContent = images.length ? `${images.length} images${sur}.` : `Aucune image sur cette plage${sur}.`;
     }
     emptyLabel = 'Aucune image sur cette plage';
     showFrame(0);
