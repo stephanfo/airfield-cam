@@ -177,7 +177,8 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
   la vignette embarquée (qui serait une copie non masquée).
 - Cache : `cache/<empreinte>/AAAA/MM/JJ/<nom>.jpg`, écrit par fichier
   temporaire + `rename` atomique. L'empreinte (`mask_version()`) hache le
-  masque et `MASK_ALGO_VERSION` : changer l'un change le dossier et les URLs.
+  masque, `MASK_ALGO_VERSION` et `MASK_JPEG_QUALITY` (90) : changer l'un
+  d'eux change le dossier et les URLs.
   Un original de moins de 10 s (upload FTP peut-être en cours) est masqué
   mais pas mis en cache. Un `cache/` non inscriptible coûte du CPU, jamais
   une fuite.

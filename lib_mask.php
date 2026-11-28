@@ -54,8 +54,8 @@ const MASK_BLUR_LEVELS = [
 ];
 const MASK_BLUR_DEFAULT = 6;
 
-/** Qualité JPEG des images masquées. */
-const MASK_JPEG_QUALITY = 85;
+/** Qualité JPEG des images masquées (dans l'empreinte : la changer refait le cache). */
+const MASK_JPEG_QUALITY = 90;
 
 /**
  * Âge minimal (s) d'un original avant que sa version masquée soit mise en
@@ -78,7 +78,7 @@ function cache_root(): string
 function mask_version(): string
 {
     static $v = null;
-    return $v ??= substr(hash('sha256', MASK_ALGO_VERSION . '|' . json_encode(MASK_ZONES)), 0, 12);
+    return $v ??= substr(hash('sha256', MASK_ALGO_VERSION . '|' . MASK_JPEG_QUALITY . '|' . json_encode(MASK_ZONES)), 0, 12);
 }
 
 /**
