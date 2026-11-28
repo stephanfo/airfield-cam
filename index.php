@@ -1038,9 +1038,10 @@ if (ACCESS_MODE !== 'token') {
   }
 
   // Bandeau d'alerte si la dernière image est trop vieille (cam HS ?).
-  // Visible dans les deux modes (live et timelapse).
+  // Visible en live et en timelapse, qui rafraîchissent last_ts. Pas en
+  // historique : rien n'y repolle, last_ts s'y fige et l'alerte serait fausse.
   function updateWarn() {
-    if (lastTs === null) { warnEl.classList.remove('show'); return; }
+    if (lastTs === null || mode() === 'history') { warnEl.classList.remove('show'); return; }
     const age = serverNow() - lastTs;
     if (age > WARN_STALE_S) {
       const mn = Math.floor(age / 60);
