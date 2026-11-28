@@ -146,24 +146,14 @@ if (ACCESS_MODE !== 'token') {
 <style>
   /* Thème commun (variables clair/sombre, en-tête, boutons) : lib.php. */
 <?= theme_css() ?>
-  .tab, .ctrl, .speed {
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-  }
-
   main {
     max-width: 1100px;
     margin: 0 auto;
     padding: 1rem;
   }
 
-  .viewer {
-    background: var(--surface);
-    border: 1px solid var(--bordure);
-    border-radius: 12px;
-    box-shadow: var(--ombre);
-    overflow: hidden;
-  }
+  /* Fond, bordure, coins et ombre : .card (theme_css). */
+  .viewer { overflow: hidden; }
   .frame {
     position: relative;
     background: #000;
@@ -274,13 +264,13 @@ if (ACCESS_MODE !== 'token') {
   .meta .dot {
     width: .55rem; height: .55rem; border-radius: 50%;
     background: var(--vert);
-    box-shadow: 0 0 0 0 rgba(174,205,71,.6);
+    box-shadow: 0 0 0 0 rgba(var(--vert-rgb), .6);
     animation: pulse 2s infinite;
   }
   @keyframes pulse {
-    0% { box-shadow: 0 0 0 0 rgba(174,205,71,.5); }
-    70% { box-shadow: 0 0 0 .5rem rgba(174,205,71,0); }
-    100% { box-shadow: 0 0 0 0 rgba(174,205,71,0); }
+    0% { box-shadow: 0 0 0 0 rgba(var(--vert-rgb), .5); }
+    70% { box-shadow: 0 0 0 .5rem rgba(var(--vert-rgb), 0); }
+    100% { box-shadow: 0 0 0 0 rgba(var(--vert-rgb), 0); }
   }
 
   .actions {
@@ -441,10 +431,6 @@ if (ACCESS_MODE !== 'token') {
   /* --- Contrôles timelapse --- */
   .controls {
     margin-top: 1rem;
-    background: var(--surface);
-    border: 1px solid var(--bordure);
-    border-radius: 12px;
-    box-shadow: var(--ombre);
     padding: .9rem 1rem;
   }
   .controls .row {
@@ -523,7 +509,6 @@ if (ACCESS_MODE !== 'token') {
     font-size: .85rem;
     font-weight: 600;
   }
-  .stale[hidden] { display: none; }
   .meta .stale { order: 1; } .meta .pos { order: 2; } /* bureau : badge avant la position */
   .stale .ico { width: 1.1em; height: 1.1em; }
   body.cam-muette #ago { display: none; }
@@ -621,7 +606,7 @@ if (ACCESS_MODE !== 'token') {
 <?php endif; ?>
   </div>
 
-  <div class="viewer">
+  <div class="viewer card">
     <div class="frame" id="frame">
       <img id="photo" src="latest.php" alt="Image de la webcam">
       <div class="msg" id="msg">Image indisponible pour le moment…</div>
@@ -675,7 +660,7 @@ if (ACCESS_MODE !== 'token') {
 <?php if ($ui['history']): ?>
   <!-- Sélecteur mode Historique : frise de disponibilité + plage libre,
        éventuellement sur plusieurs jours -->
-  <div class="controls only-history">
+  <div class="controls card only-history">
     <div class="frise-tete">
       <span class="frise-resume" id="frise-resume">Chargement de la disponibilité…</span>
       <span class="frise-survol" id="frise-survol" aria-live="polite"></span>
@@ -703,7 +688,7 @@ if (ACCESS_MODE !== 'token') {
 <?php endif; ?>
 
   <!-- Contrôles du lecteur (Timelapse et Historique) -->
-  <div class="controls only-player">
+  <div class="controls card only-player">
     <div class="row transport">
       <button class="ctrl" id="tl-prev" title="Image précédente (←)" aria-label="Image précédente"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM18 6v12l-9-6z"/></svg></button>
       <button class="ctrl play" id="tl-play" title="Lecture / Pause (Espace)" aria-label="Lecture / Pause">
@@ -1317,6 +1302,8 @@ if (ACCESS_MODE !== 'token') {
 
   // =================== MASQUE / ORIGINAL ===================
   const maskBtn = document.getElementById('mask-toggle');
+  // Réaffiche la vue courante (après bascule masque/original).
+  const redraw = () => { if (mode() === 'live') refreshLive(); else showFrame(idx); };
   function renderMaskBtn() {
     if (!maskBtn) return;
     maskBtn.textContent = showMasked ? 'Vue adhérents (masquée)' : 'Vue originale (sans masque)';
@@ -1327,7 +1314,7 @@ if (ACCESS_MODE !== 'token') {
     maskBtn.addEventListener('click', () => {
       showMasked = !showMasked;
       renderMaskBtn();
-      if (mode() === 'live') refreshLive(); else showFrame(idx);
+      redraw();
     });
     renderMaskBtn();
   }
@@ -1346,7 +1333,7 @@ if (ACCESS_MODE !== 'token') {
     if (UI.original && !showMasked) {
       showMasked = true;
       renderMaskBtn();
-      if (mode() === 'live') refreshLive(); else showFrame(idx);
+      redraw();
     }
   }
   if (adminLink) {
@@ -1366,6 +1353,7 @@ if (ACCESS_MODE !== 'token') {
 
   // ---- Câblage ----
   photo.addEventListener('load',  () => frame.classList.remove('error'));
+  photo.addEventListener('error', () => frame.classList.add('error'));
 
   // ---- Repères de visibilité et vignette de la manche à air ----
   const rpLayer = document.getElementById('reperes');
@@ -1432,7 +1420,6 @@ if (ACCESS_MODE !== 'token') {
     void d.offsetWidth;   // relance l'animation
     d.classList.add('flash');
   });
-  photo.addEventListener('error', () => frame.classList.add('error'));
 
   document.getElementById('tab-live').addEventListener('click', enterLive);
   document.getElementById('tab-timelapse').addEventListener('click', enterTimelapse);

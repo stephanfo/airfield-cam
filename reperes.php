@@ -37,15 +37,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $js = static fn(mixed $v): string => json_encode($v, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 $current = reperes_load();
 
-header("Content-Security-Policy: default-src 'none'; img-src 'self'; "
-    . "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-    . "connect-src 'self'; base-uri 'none'; form-action 'none'; "
-    . "frame-ancestors 'none'");
-header('X-Frame-Options: DENY');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: no-referrer');
-header('X-Robots-Tag: noindex, nofollow, noarchive');
-header('Cache-Control: no-store, max-age=0');
+editor_headers();
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -61,30 +53,8 @@ header('Cache-Control: no-store, max-age=0');
   :root { --alerte: #b54708; }
   @media (prefers-color-scheme: dark) { :root { --alerte: #f5a35c; } }
 
-  /* --- Éditeurs (même bloc dans mask.php) --- */
-  main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
-  .titre { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--texte); }
-  p.intro { margin: 0 0 1rem; color: var(--texte-faible); font-size: .9rem; }
-  .outils { padding: .75rem; margin-bottom: 1rem; }
-  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .bar + .bar { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--bordure); }
-  select {
-    font-size: .9rem; border-radius: 9px; border: 1px solid var(--bordure);
-    background: var(--surface); color: var(--texte); padding: 0 .6rem;
-  }
-  /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
-  .bar .btn, .bar select { height: 2.35rem; padding-block: 0; font-size: .9rem; }
-  .btn.on { outline: 2px solid var(--vert); outline-offset: 1px; }
-  .status { font-size: .85rem; color: var(--texte-faible); }
-  .choix label { font-size: .9rem; font-weight: 600; }
-  .choix input[type=range] { flex: 1 1 12rem; max-width: 28rem; accent-color: var(--vert); }
-  .help { font-size: .82rem; color: var(--texte-faible); margin: 1rem 0 0; padding-left: 1.1rem; }
-  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden;
-           box-shadow: var(--ombre); border: 1px solid var(--bordure);
-           user-select: none; -webkit-user-select: none; touch-action: none; }
-  .stage img { display: block; width: 100%; height: auto; }
-  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-
+  /* Bloc commun aux éditeurs (mise en page, barres, scène) : lib.php. */
+<?= editor_css() ?>
   /* --- Propre aux repères --- */
   h2 { font-size: .95rem; margin: 0 0 .5rem; }
   input:not([type=range]) {
