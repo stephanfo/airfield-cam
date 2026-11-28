@@ -224,6 +224,7 @@ analyser() {
             if (p ~ ("^snap/(\\.gitkeep)?$") || p ~ ("^snap/" Y "/(" D "/(" D "/)?)?$")) next
             if (p ~ IMG) { print "image\t" p; next }
             if (p ~ ("^cache/(" H "+/(" Y "/(" D "/(" D "/)?)?)?)?$")) next
+            if (p == "cache/.warm.lock") next   # verrou du préchauffage (lib_mask.php)
             if (p ~ ("^cache/" H "+/" Y "/" D "/" D "/[^/]+\\.[jJ][pP][gG]$") \
              || p ~ ("^cache/" H "+/" Y "/" D "/" D "/\\.[^/]+\\." H H H H H H H H "\\.tmp$")) { print "cache\t" p; next }
             if (p == "data/" || p == "data/mask.json" || p == "data/reperes.json" || p ~ ("^data/\\.(mask|reperes)\\." H H H H H H H H "\\.tmp$")) { print "donnee\t" p; next }
