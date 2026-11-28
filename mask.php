@@ -251,7 +251,7 @@ header('Cache-Control: no-store, max-age=0');
     });
     if (draft) {
       if (draft.length > 1) el('polyline', { points: pts(draft), class: 'draft' }, layer);
-      draft.forEach((p, k) => dot(p, { 'data-first': k === 0 ? '1' : '0' }, layer));
+      draft.forEach((p, k) => dot(p, { 'data-d': k }, layer));
     }
     typeSel.disabled = sel < 0;
     btn('del').disabled = sel < 0;
@@ -327,7 +327,14 @@ header('Cache-Control: no-store, max-age=0');
     if (serverView) return;
     const p = pos(e);
     if (draft) {
-      if (e.target.dataset && e.target.dataset.first === '1' && draft.length >= 3) { finishDraft(); return; }
+      // Un point déjà posé se déplace ; un clic sans mouvement sur le
+      // premier (3 points ou plus) ferme la zone, au relâchement.
+      const d = e.target.closest('[data-d]');
+      if (d) {
+        drag = { draft: Number(d.dataset.d), moved: false, start: p };
+        svg.setPointerCapture(e.pointerId);
+        return;
+      }
       draft.push(p);
       render();
       return;
@@ -347,6 +354,14 @@ header('Cache-Control: no-store, max-age=0');
   svg.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const p = pos(e);
+    if (drag.draft !== undefined) {
+      // Seuil (en % de l'image) : un tremblement reste un clic.
+      if (!drag.moved && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < 0.6) return;
+      drag.moved = true;
+      draft[drag.draft] = p;
+      render();
+      return;
+    }
     const z = zones[drag.zone];
     if (drag.vertex !== null) {
       z.points[drag.vertex] = p;
@@ -362,7 +377,11 @@ header('Cache-Control: no-store, max-age=0');
     render();
   });
   const endDrag = () => { drag = null; };
-  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointerup', () => {
+    const closing = drag && drag.draft === 0 && !drag.moved && draft && draft.length >= 3;
+    endDrag();
+    if (closing) finishDraft();
+  });
   svg.addEventListener('pointercancel', endDrag);
 
   // ---- Boutons ----
