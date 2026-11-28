@@ -89,6 +89,8 @@ header('Cache-Control: no-store, max-age=0');
   button:disabled { opacity: .45; cursor: default; }
   button.on { outline: 2px solid var(--vert); }
   .status { font-size: .85rem; color: var(--faible); }
+  .choix label { font-size: .9rem; font-weight: 600; }
+  .choix input[type=range] { flex: 1 1 12rem; max-width: 28rem; accent-color: var(--vert); }
   .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
            user-select: none; -webkit-user-select: none; touch-action: none; }
   .stage img { display: block; width: 100%; height: auto; }
@@ -110,7 +112,7 @@ header('Cache-Control: no-store, max-age=0');
 <body>
 <main>
   <h1>Éditeur du masque de confidentialité</h1>
-  <p class="intro">Dessinez les zones à masquer sur la dernière image originale, puis
+  <p class="intro">Dessinez les zones à masquer sur une image originale (la dernière, ou une image de jour choisie dans « Image »), puis
     <b>Enregistrer</b> : le masque est aussitôt appliqué à toutes les images servies sans le droit
     « original ». <?= MASK_SOURCE === 'data'
         ? 'Masque en service : enregistré depuis cet éditeur.'
@@ -136,6 +138,14 @@ header('Cache-Control: no-store, max-age=0');
     <button id="server" title="Image telle que les adhérents la reçoivent avec le masque ACTUELLEMENT en service">Masque en service</button>
     <a class="btn" href="./">Retour à la webcam</a>
     <span class="status" id="status"></span>
+  </div>
+  <!-- Image de travail : la dernière par défaut ; un jour de l'archive pour
+       tracer le masque de jour quand il fait nuit. Le masque vaut pour toutes. -->
+  <div class="bar choix">
+    <label for="jour">Image</label>
+    <select id="jour"><option value="">Dernière image</option></select>
+    <input type="range" id="curseur" min="0" max="0" value="0" hidden aria-label="Heure de l'image">
+    <span class="status" id="heure"></span>
   </div>
 
   <div class="stage" id="stage">
@@ -293,7 +303,7 @@ header('Cache-Control: no-store, max-age=0');
       if (!r.ok) throw new Error(j.error || ('Erreur ' + r.status));
       savedState = body;
       savedMsg.textContent = 'Masque enregistré et en service ✓';
-      if (serverView) photo.src = 'latest.php?o=0&_=' + Date.now();
+      if (serverView) showPhoto();
     } catch (e) {
       savedMsg.textContent = 'Échec : ' + e.message;
     } finally {
@@ -372,7 +382,7 @@ header('Cache-Control: no-store, max-age=0');
   function toggleServer() {
     serverView = !serverView;
     btn('server').classList.toggle('on', serverView);
-    photo.src = (serverView ? 'latest.php?o=0' : 'latest.php?o=1') + '&_=' + Date.now();
+    showPhoto();
     // Pas `layer.hidden` : la propriété n'existe que sur les éléments HTML ;
     // sur un <g> SVG elle ne masque rien.
     layer.style.display = serverView ? 'none' : '';
@@ -386,6 +396,66 @@ header('Cache-Control: no-store, max-age=0');
     catch (e) { out.select(); copied.textContent = 'Sélectionné : copiez avec Ctrl/Cmd+C'; }
     setTimeout(() => { copied.textContent = ''; }, 2000);
   });
+
+  // --- Image de travail. `chosen` : URL relative venue d'images.php (déjà
+  // contrôlée côté serveur : droit temporel, admin pour l'original), ou null
+  // pour la dernière image. « Masque en service » montre la même image masquée.
+  let chosen = null;
+  let dayImgs = [];
+  const jourSel = btn('jour'), curseur = btn('curseur'), heure = btn('heure');
+  // Jeton repris de ?t= : la page peut être ouverte sans cookie.
+  const tok = new URLSearchParams(location.search).get('t');
+  const withTok = (u) => (tok ? u + '&t=' + encodeURIComponent(tok) : u);
+  function showPhoto() {
+    const o = serverView ? '0' : '1';
+    photo.src = withTok(chosen ? chosen + '&o=' + o : 'latest.php?o=' + o + '&_=' + Date.now());
+  }
+  const listUrl = (q) => 'images.php?' + new URLSearchParams(tok ? { ...q, t: tok } : q);
+  const fmtDay = (d) => new Date(d + 'T12:00').toLocaleDateString('fr-FR',
+    { weekday: 'short', day: 'numeric', month: 'short' });
+  function pick() {
+    const i = dayImgs[Number(curseur.value)];
+    if (!i) return;
+    chosen = i.url;
+    heure.textContent = i.time.slice(0, 5);
+    showPhoto();
+  }
+  async function loadDay() {
+    const v = jourSel.value;
+    dayImgs = [];
+    curseur.hidden = true;
+    heure.textContent = '';
+    if (v === '') { chosen = null; showPhoto(); return; }
+    heure.textContent = 'Chargement…';
+    try {
+      const r = await fetch(listUrl(v === 'fenetre' ? {} : { date: v, from: '00:00', to: '23:59' }),
+        { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('Erreur ' + r.status);
+      dayImgs = (await r.json()).images || [];
+    } catch (e) { heure.textContent = 'Échec : ' + e.message; return; }
+    if (jourSel.value !== v) return;           // un autre choix entre-temps
+    if (!dayImgs.length) { heure.textContent = 'Aucune image ce jour-là'; return; }
+    // Par défaut, l'image la plus proche de midi : c'est le jour qu'on cherche.
+    let best = 0;
+    dayImgs.forEach((i, k) => {
+      const d = (t) => Math.abs(new Date(t * 1000).getHours() * 60 + new Date(t * 1000).getMinutes() - 720);
+      if (d(i.ts) < d(dayImgs[best].ts)) best = k;
+    });
+    curseur.max = String(dayImgs.length - 1);
+    curseur.value = String(best);
+    curseur.hidden = dayImgs.length < 2;
+    pick();
+  }
+  if (tok) showPhoto();   // le src du HTML ne porte pas le jeton
+  jourSel.addEventListener('change', loadDay);
+  curseur.addEventListener('input', pick);
+  // Jours de l'archive (droit history) ; sans lui, la fenêtre récente seule.
+  fetch(listUrl({}), { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    const days = Array.isArray(j.days) ? j.days.slice().reverse() : null;
+    const opts = days ? days.map(d => [d, fmtDay(d)]) : [['fenetre', 'Fenêtre récente']];
+    for (const [v, t] of opts) jourSel.append(new Option(t, v));
+  }).catch(() => {});
 
   photo.addEventListener('load', render);
   window.addEventListener('resize', render);
