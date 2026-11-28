@@ -38,11 +38,6 @@ for f in *.php; do php -l "$f"; done
 # Jetons, droits, masque, échec fermé : php -S sur un docroot jetable.
 tools/test-acces.sh
 
-# Déploiement SFTP (lftp ; accès dans .env, non versionné). Sans argument :
-# état seul. envoyer / menage / retour modifient la prod : jamais sans le go
-# explicite de l'utilisateur. Test sans réseau : tools/test-deploy.sh.
-tools/deploy.sh
-
 # .htaccess sur un vrai Apache (docroot jetable, fichiers hostiles dans snap/,
 # nominal + sans mod_headers + sans mod_rewrite). Sortie 0 si tout passe.
 tools/test-htaccess.sh
@@ -50,7 +45,22 @@ tools/test-htaccess.sh
 # Site de documentation (npm N'EXISTE QUE ici ; jamais à la racine)
 npm --prefix site install
 ./site/build-local.sh --serve   # construit _site/, sert sur :8080
+
+# Déploiement SFTP (lftp ; accès dans .env, non versionné, ne jamais le lire
+# ni l'afficher). Sans argument : état seul, lecture libre.
+# Test sans réseau : tools/test-deploy.sh.
+tools/deploy.sh
+tools/deploy.sh envoyer --confirme   # seulement après approbation (ci-dessous)
 ```
+
+**Déployer (procédure obligatoire, doc/DEPLOIEMENT.md §5)** : 1) lancer
+`tools/deploy.sh` ; 2) demander l'approbation **par question interactive
+(AskUserQuestion)**, en listant ce qui partirait et les points d'instance —
+jamais d'envoi sur un accord implicite, ancien ou donné pour un autre envoi ;
+3) `tools/deploy.sh envoyer --confirme`, puis rendre compte (relecture,
+vérification en ligne, éléments laissés de côté). `config.php`, `.htaccess`,
+`menage` et `retour` ne se lancent pas en `--confirme` : les proposer à
+l'utilisateur, qui les fait en interactif dans son terminal.
 
 Pas de build. Vérification = serveur dev + curl (`images.php` → JSON,
 `latest.php` → image, en-têtes via `curl -I`), plus `tools/test-htaccess.sh`

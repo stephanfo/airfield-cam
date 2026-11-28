@@ -229,6 +229,7 @@ connecter une fois avec `sftp` et vérifier l'empreinte avant d'accepter.
 |---|---|
 | `tools/deploy.sh` | État du serveur, sans rien modifier : fichiers à jour ou non, données, intrus. |
 | `tools/deploy.sh envoyer` | Contrôles, sauvegarde, envoi des fichiers changés, relecture, vérification en ligne. |
+| `tools/deploy.sh envoyer --confirme` | Même envoi sans aucune question (réponses fixées, voir plus bas). Réservé à un agent ayant votre accord. |
 | `tools/deploy.sh menage` | Propose chaque intrus : copie locale, puis suppression si vous répondez `o`. |
 | `tools/deploy.sh retour` | Remet les fichiers d'avant le dernier envoi (ou `retour AAAAMMJJ-hhmmss`). |
 
@@ -267,6 +268,37 @@ signalé : à traiter à la main. `DEPLOY_TOLERER` liste des préfixes à ignore
 
 Le script se teste sans réseau contre un faux serveur local :
 `tools/test-deploy.sh`.
+
+### Déploiement par un agent (Claude Code)
+
+Un agent peut déployer, **jamais sans votre approbation explicite, donnée
+pour cet envoi-là** en réponse à une question interactive (outil
+AskUserQuestion). Un accord ne vaut que pour l'envoi qu'il décrit, pas pour
+les suivants. Procédure :
+
+1. `tools/deploy.sh` (lecture seule) pour établir ce qui partirait.
+2. Question interactive : fichiers à envoyer, intrus éventuels, et tout point
+   d'instance (`config.php`, `.htaccess`, `data/` absent). Sans « oui »
+   explicite, rien ne part.
+3. `tools/deploy.sh envoyer --confirme`, puis compte rendu : relecture,
+   vérification en ligne, et ce qui a été laissé de côté.
+
+En `--confirme`, les réponses sont fixées dans le script, jamais lues sur
+l'entrée (elles ne peuvent donc pas se décaler) :
+
+| Question | Réponse |
+|---|---|
+| Branche autre que `main` | oui |
+| Lancer l'envoi | oui |
+| Envoyer ou remplacer `config.php` / `.htaccess` | **non** (signalé en fin d'envoi) |
+| Créer `data/` | **non** (signalé) |
+| Retour arrière si la vérification en ligne échoue | oui |
+| Supprimer un fichier nouveau lors de ce retour | **non** |
+| Toute autre question | arrêt du script, rien n'est envoyé |
+
+Les contrôles locaux (commit, `php -l`, tests) restent bloquants.
+`config.php`, `.htaccess`, `menage` et `retour` restent interactifs : c'est
+vous qui les lancez dans votre terminal (`--confirme` y est refusé).
 
 Après mise à jour, comparer `config.example.php` avec votre `config.php` :
 une constante ajoutée en amont doit être reportée chez vous. À défaut, l'app

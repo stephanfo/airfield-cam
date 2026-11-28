@@ -4,6 +4,10 @@
 #
 #   tools/deploy.sh [etat]     état du serveur, sans rien modifier (défaut)
 #   tools/deploy.sh envoyer    contrôles, sauvegarde, envoi, vérification
+#   tools/deploy.sh envoyer --confirme
+#                              même chose sans question : réponses fixées (instance
+#                              et suppressions refusées). Pour un agent, et seulement
+#                              après l'accord explicite de l'utilisateur.
 #   tools/deploy.sh menage     traite les intrus un par un (sauvegarde puis suppression)
 #   tools/deploy.sh retour     remet les fichiers d'avant le dernier envoi
 #                              (ou `retour AAAAMMJJ-hhmmss` pour un envoi donné)
@@ -46,8 +50,25 @@ mauvais(){ printf '  %s✗%s %s\n' "$R" "$N" "$1"; }
 mourir() { printf '%sErreur :%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
 
 # Question oui/non, réponse lue sur l'entrée standard. Non par défaut.
+#
+# Mode --confirme (envoi non interactif, pour un agent qui a reçu l'accord
+# explicite de l'utilisateur) : chaque question a un identifiant et une
+# réponse fixée ici, jamais lue sur l'entrée. Le prudent l'emporte :
+# fichiers d'instance et créations refusés, suppressions refusées, retour
+# arrière accepté. Une question sans réponse prévue arrête tout.
 demander() {
-    local rep
+    local id="$1" rep
+    shift
+    if [ "${CONFIRME:-}" = 1 ]; then
+        case "$id" in
+            branche|lancer|retour-auto) printf '%s oui (--confirme)\n' "$1"; return 0 ;;
+            instance|data|retour-suppr)
+                printf '%s non (--confirme)\n' "$1"
+                [ "$id" = retour-suppr ] || NON_TRAITE="$NON_TRAITE|$1"
+                return 1 ;;
+            *) mourir "question imprévue en mode --confirme : « $1 ». Relancer en interactif." ;;
+        esac
+    fi
     printf '%s [o/N] ' "$1"
     read -r rep || rep=""
     case "$rep" in o|O|oui|Oui|OUI) return 0 ;; *) return 1 ;; esac
@@ -109,6 +130,7 @@ charger_env() {
     fi
 
     if [ -z "$DEPLOY_CLE" ] && [ -z "$DEPLOY_MOT_DE_PASSE" ]; then
+        [ "${CONFIRME:-}" = 1 ] && mourir "--confirme exige DEPLOY_MOT_DE_PASSE ou DEPLOY_CLE dans .env"
         printf 'Mot de passe SFTP pour %s : ' "$DEPLOY_UTILISATEUR@$DEPLOY_HOTE" >/dev/tty
         IFS= read -rs DEPLOY_MOT_DE_PASSE </dev/tty
         printf '\n' >/dev/tty
@@ -299,7 +321,7 @@ controles_locaux() {
     local branche; branche="$(git -C "$PROJET" rev-parse --abbrev-ref HEAD)"
     if [ "$branche" != main ]; then
         avert "branche « $branche », pas main"
-        demander "  Déployer quand même depuis cette branche ?" || ok=1
+        demander branche "  Déployer quand même depuis cette branche ?" || ok=1
     fi
     for f in $(fichiers_geres | grep '\.php$') config.php; do
         [ -f "$PROJET/$f" ] || continue
@@ -370,12 +392,12 @@ cmd_envoyer() {
         s="$(statut "$PROJET/$f" "$sauv/distant/$f")"
         case "$s" in
             identique) continue ;;
-            absent) demander "  $f est absent du serveur. Envoyer la version locale ?" && instance_ok="$instance_ok $f" ;;
+            absent) demander instance "  $f est absent du serveur. Envoyer la version locale ?" && instance_ok="$instance_ok $f" ;;
             modifie)
                 echo "  Différences pour $f (- serveur, + local) :"
                 if [ "$f" = config.php ]; then diff_masque "$sauv/distant/$f" "$PROJET/$f"
                 else diff -u "$sauv/distant/$f" "$PROJET/$f" | sed -n '3,$p' | head -60; fi
-                demander "  Remplacer $f du serveur par la version locale ?" && instance_ok="$instance_ok $f"
+                demander instance "  Remplacer $f du serveur par la version locale ?" && instance_ok="$instance_ok $f"
                 ;;
         esac
     done
@@ -385,13 +407,13 @@ cmd_envoyer() {
         if "$PROJET/tools/test-htaccess.sh" > "$TMP/test-htaccess.log" 2>&1; then bon "tools/test-htaccess.sh"
         else
             mauvais "tools/test-htaccess.sh échoue ou ne peut pas tourner :"; tail -5 "$TMP/test-htaccess.log" | sed 's/^/      /'
-            demander "  Envoyer .htaccess malgré tout ?" || instance_ok="${instance_ok/ .htaccess/}"
+            demander htaccess-test "  Envoyer .htaccess malgré tout ?" || instance_ok="${instance_ok/ .htaccess/}"
         fi
     fi
 
     local creer_data=""
     if ! grep -q '^donnee	data/$' "$TMP/classes"; then
-        demander "  Créer le dossier data/ (enregistrement du masque depuis l'éditeur) ?" && creer_data=1
+        demander data "  Créer le dossier data/ (enregistrement du masque depuis l'éditeur) ?" && creer_data=1
     fi
 
     if [ -z "$liste$instance_ok$creer_data" ]; then
@@ -422,7 +444,7 @@ cmd_envoyer() {
         if [ -f "$sauv/distant/$f" ]; then echo "  remplacer  $f"; else echo "  ajouter    $f"; fi
     done
     echo "  Sauvegarde des versions actuelles du serveur : ${sauv#$PROJET/}/distant"
-    demander "Lancer l'envoi ?" || { echo "Abandon : rien n'a été envoyé."; return 1; }
+    demander lancer "Lancer l'envoi ?" || { echo "Abandon : rien n'a été envoyé."; return 1; }
 
     # Chaque fichier est écrit sous un nom temporaire puis renommé : une
     # requête pendant l'envoi ne lit jamais un PHP à moitié écrit.
@@ -459,7 +481,7 @@ cmd_envoyer() {
 
     if ! verifier_http || [ "$ok" != 0 ]; then
         mauvais "la production ne répond pas comme prévu"
-        if demander "Revenir à la version d'avant cet envoi ?"; then retour "$ts"; fi
+        if demander retour-auto "Revenir à la version d'avant cet envoi ?"; then retour "$ts"; fi
         return 1
     fi
     titre "Déploiement terminé ($ts)."
@@ -480,7 +502,7 @@ retour() {
         bon "fichiers restaurés"
     fi
     for f in $nouveaux; do
-        demander "  $f n'existait pas avant cet envoi. Le supprimer du serveur ?" \
+        demander retour-suppr "  $f n'existait pas avant cet envoi. Le supprimer du serveur ?" \
             && { echo "rm \"$f\"" | lftp_exec && bon "$f supprimé"; }
     done
     verifier_http || mauvais "la vérification en ligne échoue encore après le retour"
@@ -495,7 +517,7 @@ cmd_retour() {
         [ -n "$ts" ] || mourir "aucun envoi sauvegardé"
     fi
     echo "Envoi $ts :"; sed 's/^/  /' "$SAUV_RACINE/$ts/envoyes.txt"
-    demander "Revenir à l'état d'avant cet envoi ?" || return 1
+    demander retour-confirme "Revenir à l'état d'avant cet envoi ?" || return 1
     retour "$ts"
 }
 
@@ -542,11 +564,23 @@ cmd_menage() {
     titre "Ménage : $fait supprimé(s), $garde gardé(s)."
 }
 
+CONFIRME=""; NON_TRAITE=""
+if [ "${2:-}" = --confirme ]; then
+    [ "${1:-}" = envoyer ] || mourir "--confirme ne vaut que pour envoyer (menage et retour restent interactifs)"
+    CONFIRME=1
+fi
+
 case "${1:-etat}" in
     etat)    cmd_etat ;;
-    envoyer) cmd_envoyer ;;
+    envoyer) cmd_envoyer
+             code=$?
+             if [ -n "$NON_TRAITE" ]; then
+                 titre "Laissé de côté par --confirme (à traiter en interactif) :"
+                 printf '%s\n' "$NON_TRAITE" | tr '|' '\n' | sed '/^$/d; s/^ */  /'
+             fi
+             exit "$code" ;;
     menage)  cmd_menage ;;
     retour)  cmd_retour "${2:-}" ;;
-    -h|--help|aide) sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|aide) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) mourir "commande inconnue : $1 (etat | envoyer | menage | retour)" ;;
 esac

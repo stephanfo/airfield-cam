@@ -8,6 +8,7 @@
 # données intouchées, retour arrière, ménage avec copie, détection d'une
 # production qui sert ce qu'elle ne devrait pas.
 #
+# Couvre aussi le mode --confirme (aucune lecture de l'entrée).
 # Usage :  tools/test-deploy.sh      depuis la racine du projet
 # Sortie 0 si tout passe, 1 sinon, 2 si lftp ou php manque.
 #
@@ -129,6 +130,18 @@ CODE=$?
 verif "sortie en erreur" "[ $CODE -ne 0 ]"
 verif "fuite détectée (mask.json servi)" "grep -q 'data/mask.json : 200 (attendu 403)' '$TMP/sortie'"
 verif "retour proposé" "grep -q 'Revenir à la version' '$TMP/sortie'"
+
+echo "[9] --confirme : envoi sans question, instance laissée de côté"
+kill "$SRV_PID" 2>/dev/null; wait "$SRV_PID" 2>/dev/null; SRV_PID=""
+echo "// autre" >> "$DIST/index.php"
+echo "<?php // config serveur" > "$DIST/config.php"; cp "$DIST/config.php" "$TMP/config-serveur.php"
+"$PROJET/tools/deploy.sh" envoyer --confirme < /dev/null > "$TMP/sortie" 2>&1
+verif "envoi réussi sans entrée" "grep -q 'Déploiement terminé' '$TMP/sortie'"
+verif "index.php remis à jour" "cmp -s '$PROJET/index.php' '$DIST/index.php'"
+verif "config.php du serveur intact" "cmp -s '$TMP/config-serveur.php' '$DIST/config.php'"
+verif "config.php signalé comme laissé de côté" "grep -q 'Laissé de côté' '$TMP/sortie'"
+"$PROJET/tools/deploy.sh" menage --confirme < /dev/null > "$TMP/sortie" 2>&1
+verif "menage --confirme refusé" "grep -q 'ne vaut que pour envoyer' '$TMP/sortie' && [ -e '$DIST/vieux.bak' ]"
 
 echo
 if [ "$ECHECS" = 0 ]; then echo "Tout passe."; exit 0; fi
