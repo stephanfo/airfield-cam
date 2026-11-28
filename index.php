@@ -651,24 +651,26 @@ if (ACCESS_MODE !== 'token') {
   .spacer { flex: 1; }
   .lbl { color: var(--texte-faible); font-size: .85rem; }
 
-  /* --- Bandeau d'avertissement (image périmée / cam HS) --- */
-  .warn {
-    display: none;
+  /* --- Caméra muette : badge dans la ligne d'état, pastille orange --- */
+  .stale {
+    display: inline-flex;
     align-items: center;
-    gap: .6rem;
-    margin-top: .75rem;
-    padding: .7rem .9rem;
-    border-radius: 10px;
+    gap: .35rem;
+    padding: .1rem .55rem;
+    border-radius: 999px;
     background: #fff4e5;
     border: 1px solid #f0b357;
     color: #8a5300;
-    font-size: .9rem;
+    font-size: .85rem;
     font-weight: 600;
   }
-  .warn.show { display: flex; }
-  .warn .ico { width: 1.2em; height: 1.2em; }
+  .stale[hidden] { display: none; }
+  .meta .stale { order: 1; } .meta .pos { order: 2; } /* bureau : badge avant la position */
+  .stale .ico { width: 1.1em; height: 1.1em; }
+  body.cam-muette #ago { display: none; }
+  body.cam-muette .meta .dot { background: #f0b357; animation: none; }
   @media (prefers-color-scheme: dark) {
-    .warn {
+    .stale {
       background: rgba(240, 179, 87, .12);
       border-color: #a9772b;
       color: #f0b357;
@@ -699,14 +701,14 @@ if (ACCESS_MODE !== 'token') {
     .tab { flex: 1; min-height: 44px; }
 
     .tools { padding: 0 1rem; }
-    .viewer, .controls, .warn, .api {
+    .viewer, .controls, .api {
       border-radius: 0;
       border-left: none;
       border-right: none;
     }
     .frame img { max-height: 70vh; }
     .meta { padding: .6rem 1rem; }
-    .warn { padding: .7rem 1rem; }
+    .meta .stale { order: 3; } /* mobile : date et position, puis le badge dessous */
     .api { padding: .85rem 1rem; }
 
     .actions {
@@ -719,22 +721,20 @@ if (ACCESS_MODE !== 'token') {
 
     .controls { padding: 1rem; }
 
-    /* Transport centré ; le slider et le compteur passent chacun
-       sur leur propre ligne, pleine largeur. */
-    .row.transport { justify-content: center; gap: .75rem; }
-    .row.transport .ctrl { min-width: 48px; height: 48px; }
-    .row.transport .ctrl.play { min-width: 64px; }
-    .row.transport .timeline { flex: 1 1 100%; order: 4; min-width: 0; }
-    .row.transport .pos { flex: 1 1 100%; text-align: center; margin-left: 0; order: 5; }
+    /* Lecteur compact, deux lignes : transport + curseur, puis vitesses,
+       Boucle et Télécharger (icônes seules). Cibles 44px+. */
+    .row.transport { flex-wrap: nowrap; gap: .5rem; }
+    .row.transport .ctrl { min-width: 44px; height: 44px; padding: 0 .5rem; }
+    .row.transport .ctrl.play { min-width: 52px; }
+    .row.transport .timeline { flex: 1; min-width: 0; }
 
-    /* Vitesses : grille 4 colonnes égales ; Boucle et « Revenir au
-       direct » pleine largeur en dessous. */
-    .row.opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
-    .row.opts .lbl, .row.opts .spacer { display: none; }
+    .row.opts { flex-wrap: nowrap; gap: .4rem; }
+    .row.opts .lbl, .row.opts .spacer, .row.opts .txt { display: none; }
     .row.opts .speeds { display: contents; }
-    .row.opts .speed { width: 100%; height: auto; min-height: 44px; padding: .4rem; }
-    #tl-loop { grid-column: 1 / -1; }
-    .row.opts .btn { grid-column: 1 / -1; justify-content: center; min-height: 44px; }
+    .row.opts .speed, .row.opts .btn {
+      flex: 1; min-width: 44px; height: auto; min-height: 44px;
+      padding: .4rem; justify-content: center;
+    }
 
     /* Slider : pouce agrandi pour le tactile. */
     .timeline { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; }
@@ -795,6 +795,11 @@ if (ACCESS_MODE !== 'token') {
       <span class="stamp" id="stamp">—</span>
       <span class="only-live" id="ago"></span>
       <span class="only-player pos" id="pos"></span>
+      <!-- Caméra muette : la dernière image dépasse WARN_STALE_S secondes -->
+      <span class="stale" id="warn" hidden title="La caméra ne répond peut-être plus">
+        <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+        <span id="warn-text"></span>
+      </span>
     </div>
 <?php if ($reperes['points'] !== []): ?>
     <div class="legende">
@@ -808,12 +813,6 @@ if (ACCESS_MODE !== 'token') {
         Aide à l'appréciation, pas une observation météo officielle.</p>
     </div>
 <?php endif; ?>
-  </div>
-
-  <!-- Avertissement : la dernière image dépasse WARN_STALE_S secondes -->
-  <div class="warn" id="warn">
-    <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
-    <span id="warn-text"></span>
   </div>
 
   <!-- Actions mode Live -->
@@ -861,8 +860,7 @@ if (ACCESS_MODE !== 'token') {
         <svg class="ico ico-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
       </button>
       <button class="ctrl" id="tl-next" title="Image suivante (→)" aria-label="Image suivante"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 6v12l9-6z"/></svg></button>
-      <input class="timeline" id="tl-slider" type="range" min="0" max="0" value="0" step="1">
-      <span class="pos" id="tl-counter">0 / 0</span>
+      <input class="timeline" id="tl-slider" type="range" min="0" max="0" value="0" step="1" aria-label="Position dans la séquence">
     </div>
     <div class="row opts">
       <span class="lbl">Vitesse</span>
@@ -872,10 +870,9 @@ if (ACCESS_MODE !== 'token') {
         <button class="speed" data-x="4">×4</button>
         <button class="speed" data-x="8">×8</button>
       </span>
-      <button class="speed" id="tl-loop" title="À la fin : rejouer en boucle au lieu de revenir au direct"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Boucle</button>
+      <button class="speed" id="tl-loop" title="À la fin : rejouer en boucle au lieu de revenir au direct" aria-label="Boucle"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg><span class="txt">Boucle</span></button>
       <span class="spacer"></span>
-      <a class="btn secondary" id="tl-download" href="#" download title="Télécharger l'image affichée"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>Image</a>
-      <button class="btn secondary" id="tl-live" title="Revenir au direct (L)"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Revenir au direct</button>
+      <a class="btn accent" id="tl-download" href="#" download title="Télécharger l'image affichée" aria-label="Télécharger l'image affichée"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg><span class="txt">Télécharger<span class="long">&nbsp;l'image</span></span></a>
     </div>
   </div>
 
@@ -1049,21 +1046,16 @@ if (ACCESS_MODE !== 'token') {
     }
   }
 
-  // Bandeau d'alerte si la dernière image est trop vieille (cam HS ?).
-  // Visible en live et en timelapse, qui rafraîchissent last_ts. Pas en
-  // historique : rien n'y repolle, last_ts s'y fige et l'alerte serait fausse.
+  // Badge « caméra muette » dans la ligne d'état si la dernière image est
+  // trop vieille. En live il remplace « il y a … » (même information) ; en
+  // timelapse il rappelle que la séquence s'arrête là. Pas en historique :
+  // rien n'y repolle, last_ts s'y fige et l'alerte serait fausse.
   function updateWarn() {
-    if (lastTs === null || mode() === 'history') { warnEl.classList.remove('show'); return; }
-    const age = serverNow() - lastTs;
-    if (age > WARN_STALE_S) {
-      const mn = Math.floor(age / 60);
-      warnTxt.textContent =
-        `Dernière image il y a ${mn} min (${fmt(lastTs)}) — `
-        + `la caméra ne répond peut-être plus.`;
-      warnEl.classList.add('show');
-    } else {
-      warnEl.classList.remove('show');
-    }
+    const age = lastTs === null || mode() === 'history' ? 0 : serverNow() - lastTs;
+    const stale = age > WARN_STALE_S;
+    warnEl.hidden = !stale;
+    document.body.classList.toggle('cam-muette', stale);
+    if (stale) warnTxt.textContent = `Aucune nouvelle image depuis ${Math.floor(age / 60)} min`;
   }
 
   // =================== MODE LIVE ===================
@@ -1095,7 +1087,6 @@ if (ACCESS_MODE !== 'token') {
       stamp.textContent = emptyLabel;
       dlFrame.hidden = true;
       document.getElementById('pos').textContent = '';
-      document.getElementById('tl-counter').textContent = '0 / 0';
       if (UI.history) drawCursor();
       return;
     }
@@ -1107,7 +1098,6 @@ if (ACCESS_MODE !== 'token') {
     dlFrame.download = fileName(im.ts);
     stamp.textContent = fmt(im.ts);
     posText();
-    document.getElementById('tl-counter').textContent = `${idx + 1} / ${images.length}`;
     const slider = document.getElementById('tl-slider');
     slider.max = String(images.length - 1);
     slider.value = String(idx);
@@ -1604,7 +1594,6 @@ if (ACCESS_MODE !== 'token') {
   document.getElementById('tl-play').addEventListener('click', () => setPlaying(!playing));
   document.getElementById('tl-prev').addEventListener('click', () => { setPlaying(false); showFrame(idx - 1); });
   document.getElementById('tl-next').addEventListener('click', () => { setPlaying(false); showFrame(idx + 1); });
-  document.getElementById('tl-live').addEventListener('click', enterLive);
   document.getElementById('tl-slider').addEventListener('input', (e) => {
     setPlaying(false);
     showFrame(Number(e.target.value));

@@ -17,7 +17,7 @@ mutualisé et ça tourne.
 
 ## Ce que ça fait
 
-- **Live** — la dernière image, rafraîchie automatiquement, avec un bandeau
+- **Live** — la dernière image, rafraîchie automatiquement, avec un badge
   d'alerte si la caméra se tait.
 - **Timelapse** — rejeu de la dernière heure, lecture/pause, vitesses ×1 à
   ×8, navigation image par image, curseur.

@@ -300,8 +300,9 @@ Réponse `application/json` :
 
 #### Warning « image périmée »
 
-Le front affiche un bandeau d'alerte (dans les deux modes, live + timelapse)
-si la dernière image date de plus de **5 min** (`now − last_ts > 300`).
+Le front affiche un badge « Aucune nouvelle image depuis N min » dans la
+ligne d'état sous l'image (live et timelapse ; en live il remplace
+« il y a … » et la pastille passe à l'orange) si la dernière image date de plus de **5 min** (`now − last_ts > 300`).
 Indique une caméra probablement hors service. Le calcul utilise l'heure
 serveur (`now`) corrigée du décalage d'horloge client, pas l'horloge locale.
 
