@@ -81,7 +81,9 @@ header('Cache-Control: no-store, max-age=0');
   button, select, a.btn {
     font: inherit; font-size: .9rem; font-weight: 600; border-radius: 8px; cursor: pointer;
     border: 1px solid var(--bordure); background: var(--surface); color: var(--texte);
-    padding: .45rem .8rem; text-decoration: none; touch-action: manipulation;
+    padding: 0 .8rem; text-decoration: none; touch-action: manipulation;
+    /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
+    box-sizing: border-box; height: 2.35rem; display: inline-flex; align-items: center;
   }
   button.primary { background: var(--bleu); color: #fff; border-color: transparent; }
   button:disabled { opacity: .45; cursor: default; }

@@ -230,6 +230,10 @@ if (ACCESS_MODE !== 'token') {
   /* Icônes SVG inline : monochromes (currentColor), rendu identique
      iOS/desktop — remplace les émojis aux glyphes disparates. */
   .ico { width: 1.1em; height: 1.1em; flex: none; display: block; }
+  /* Les contrôles de formulaire n'héritent pas de la police par défaut
+     (Arial, interligne « normal ») : un <button class="btn"> serait alors
+     moins haut qu'un <a class="btn">. Chaque règle ne fixe que la taille. */
+  button, input, select, textarea { font: inherit; }
   button, .btn, .tab, .ctrl, .speed {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
@@ -521,15 +525,19 @@ if (ACCESS_MODE !== 'token') {
   body:not([data-mode="history"]) .only-history { display: none; }
 
   /* --- Sélecteur de l'historique --- */
-  .range { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+  /* Une seule hauteur pour toute la ligne : champs, Afficher et présélections
+     alignés sur la même ligne de base que les champs (sous leur libellé). */
+  .range { --h-ligne: 2.75rem; display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
   .range label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: var(--texte-faible); }
   .range input {
     font: inherit; font-size: .95rem; color: var(--texte);
     background: var(--surface); border: 1px solid var(--bordure);
-    border-radius: 8px; padding: .4rem .5rem; min-height: 2.4rem;
+    border-radius: 8px; padding: 0 .5rem; height: var(--h-ligne); box-sizing: border-box;
   }
+  .range .btn { height: var(--h-ligne); box-sizing: border-box; padding-block: 0; }
+  .range .presets .speed { height: var(--h-ligne); padding: 0 .75rem; }
   .range .note { flex: 1 1 100%; font-size: .8rem; color: var(--texte-faible); }
-  .range .presets { display: inline-flex; gap: .25rem; align-self: center; }
+  .range .presets { display: inline-flex; gap: .25rem; }
 
   /* --- Frise de disponibilité (historique) ---
      Barres = nombre d'images par tranche ; tranche vide = trou (hachuré).
