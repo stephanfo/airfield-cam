@@ -173,7 +173,7 @@ et deux mesures s'ajoutent :
 | Mode d'accès | Choix explicite et obligatoire en config (`public` / `token`). Le mode public reste possible si tous les participants consentent à la diffusion. |
 | Jetons | Plusieurs, nommés, révocables un par un. Trois droits indépendants : historique, original, admin. |
 | Sans jeton | 404 générique : rien ne révèle la webcam. |
-| Lien | Le jeton de l'URL devient un cookie (1 an) puis disparaît de la barre d'adresse. Bouton « Oublier ce lien » pour les jetons à droit historique, original ou admin (`?oublier=1` pour tous). |
+| Lien | Le jeton de l'URL devient un cookie (1 an) puis disparaît de la barre d'adresse. Lien discret « Oublier ce lien » en pied de page pour les jetons à droit historique, original ou admin (`?oublier=1` pour tous). |
 | Masque | Zones dessinées dans un éditeur visuel (droit admin), qui génère la config. Appliqué côté serveur. |
 | Historique | Onglet « Historique » (droit dédié) : frise de disponibilité sur toute la rétention (densité d'images, trous), plage choisie en glissant sur la frise ou par champs début/fin, sur plusieurs jours si besoin, rejouée par le lecteur du timelapse. Plage longue échantillonnée. Profondeur = rétention, égale par défaut à la fenêtre pour ne pas trahir l'option. |
 | Original | Jeton `unmasked` : vue masquée par défaut à chaque ouverture (choix non mémorisé), bascule vers l'original. *(Révisé le 2026-11-27 : l'original était affiché par défaut.)* |

@@ -432,7 +432,7 @@ if (ACCESS_MODE !== 'token') {
      adhérent ; le lien « Admin » du pied de page révèle ces contrôles. */
   body:not(.admin-open) .admin-only { display: none !important; }
   .admin-link { background: none; border: 0; padding: 0; margin-left: .6rem;
-                font: inherit; color: inherit; opacity: .6; cursor: pointer; }
+                font: inherit; color: inherit; opacity: .6; cursor: pointer; text-decoration: none; }
   .admin-link:hover, .admin-link:focus-visible { opacity: 1; text-decoration: underline; }
   .tools .btn { font-size: .85rem; padding: .45rem .8rem; }
   .tools .btn.on { background: var(--bleu-voile); }
@@ -742,7 +742,7 @@ if (ACCESS_MODE !== 'token') {
     </div>
   </div>
 
-<?php if ($ui['original'] || $ui['admin'] || $ui['forget']): ?>
+<?php if ($ui['original'] || $ui['admin']): ?>
   <div class="tools">
 <?php if ($ui['original']): ?>
     <button class="btn secondary<?= $ui['admin'] ? ' admin-only' : '' ?>" id="mask-toggle" type="button" aria-pressed="false"></button>
@@ -751,14 +751,11 @@ if (ACCESS_MODE !== 'token') {
     <a class="btn secondary admin-only" href="mask.php">Éditeur de masque</a>
     <a class="btn secondary admin-only" href="reperes.php">Éditeur de repères</a>
 <?php endif; ?>
-<?php if ($ui['forget']): ?>
-    <a class="btn secondary" href="?oublier=1" title="Efface l'accès mémorisé sur cet appareil">Oublier ce lien</a>
-<?php endif; ?>
   </div>
 <?php endif; ?>
 </main>
 
-<footer><?= $h(SITE_FOOTER) ?><?php if ($ui['admin']): ?><button class="admin-link" id="admin-link" type="button" aria-expanded="false">Admin</button><?php endif; ?></footer>
+<footer><?= $h(SITE_FOOTER) ?><?php if ($ui['forget']): ?><a class="admin-link" href="?oublier=1" title="Efface l'accès mémorisé sur cet appareil">Oublier ce lien</a><?php endif; ?><?php if ($ui['admin']): ?><button class="admin-link" id="admin-link" type="button" aria-expanded="false">Admin</button><?php endif; ?></footer>
 
 <script>
 (() => {
