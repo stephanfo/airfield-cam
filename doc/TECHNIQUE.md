@@ -402,6 +402,12 @@ serveur (`now`) corrigée du décalage d'horloge client, pas l'horloge locale.
 Deux couleurs configurables (`THEME_COLOR`, `THEME_ACCENT`), déclinées en
 variables CSS.
 
+Les trois pages (`index.php`, `mask.php`, `reperes.php`) partagent le même
+socle, émis par `theme_css()` dans `lib.php` : variables clair/sombre
+(dérivées en PHP de la config), en-tête (`theme_header()`), boutons `.btn`
+(`.secondary`, `.accent`) et cartes `.card`. Chaque page ajoute ensuite ses
+propres règles.
+
 | Token | Valeur | Usage |
 |-------|--------|-------|
 | `--bleu` | `#045BCB` | Primaire : titre, boutons actifs, accents, liens |

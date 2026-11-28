@@ -807,6 +807,211 @@ function cors_headers(): void
     }
 }
 
+/*
+ * Thème commun aux pages (index.php, mask.php, reperes.php).
+ *
+ * Teintes dérivées de THEME_COLOR / THEME_ACCENT. Les couleurs de base
+ * venaient de la config, mais tout ce qui en dérivait restait en dur : le
+ * survol repassait au bleu d'origine, et le thème sombre écrasait purement
+ * THEME_COLOR — une instance aux couleurs personnalisées n'en voyait donc
+ * aucune trace chez les visiteurs en mode sombre.
+ *
+ * Calculées en PHP plutôt qu'avec `color-mix()` en CSS : la valeur est déjà
+ * validée comme littéral hexadécimal (CONFIG_SPEC), le calcul est trivial, et
+ * le résultat ne demande ni `@supports` ni repli en dur — un repli en dur
+ * étant précisément le bug corrigé ici. Un éventuel canal alpha de la config
+ * n'est pas repris dans les dérivées : survol et voile ont leur propre opacité.
+ */
+
+/** @return array{int, int, int} */
+function theme_rgb(string $hex): array
+{
+    $x = ltrim($hex, '#');
+    if (strlen($x) === 3 || strlen($x) === 4) {
+        $x = (string)preg_replace('/(.)/', '$1$1', $x);
+    }
+    return [(int)hexdec(substr($x, 0, 2)), (int)hexdec(substr($x, 2, 2)), (int)hexdec(substr($x, 4, 2))];
+}
+
+/**
+ * @param float $keep   Part de la couleur conservée (0.8 = 80 %).
+ * @param int   $toward Cible du mélange : 0 pour assombrir, 255 pour éclaircir.
+ */
+function theme_shade(string $hex, float $keep, int $toward): string
+{
+    $m = static fn(int $c): int => (int)round($keep * $c + (1 - $keep) * $toward);
+    [$r, $g, $b] = theme_rgb($hex);
+    return sprintf('#%02x%02x%02x', $m($r), $m($g), $m($b));
+}
+
+/** Voile translucide de la couleur (fonds de survol discrets). */
+function theme_tint(string $hex, float $alpha): string
+{
+    [$r, $g, $b] = theme_rgb($hex);
+    return sprintf('rgba(%d, %d, %d, %s)', $r, $g, $b, rtrim(rtrim(number_format($alpha, 3, '.', ''), '0'), '.'));
+}
+
+/**
+ * CSS commun, à placer en tête du <style> de chaque page : variables (clair
+ * et sombre), base, en-tête, boutons (.btn, .secondary, .accent) et cartes.
+ * Les règles propres à une page viennent après et peuvent l'affiner.
+ *
+ * THEME_COLOR / THEME_ACCENT sont insérés tels quels : la garantie vient de
+ * la validation de config (CONFIG_SPEC, règle 'color'), pas d'un échappement
+ * — <style> est un élément à texte brut, l'échappement HTML n'y neutraliserait
+ * aucune syntaxe CSS.
+ */
+function theme_css(): string
+{
+    $bleu = THEME_COLOR;
+    $vert = THEME_ACCENT;
+    // Éclairci pour rester lisible sur fond sombre, mais dérivé de THEME_COLOR.
+    // Le facteur 0.7 reproduit le contraste de l'ancienne valeur en dur (5.0
+    // sur --surface, AA). Les trois teintes sont redéfinies explicitement :
+    // --bleu-fonce et --bleu-voile portent des littéraux, pas des var(--bleu).
+    $bleuSombre = theme_shade($bleu, .7, 255);
+    $bleuFonce  = theme_shade($bleu, .8, 0);
+    $bleuVoile  = theme_tint($bleu, .08);
+    $vertFonce  = theme_shade($vert, .8, 0);
+    $sFonce     = theme_shade($bleuSombre, .8, 0);
+    $sVoile     = theme_tint($bleuSombre, .12);
+
+    return <<<CSS
+  :root {
+    --bleu: {$bleu};
+    --bleu-fonce: {$bleuFonce};
+    --bleu-voile: {$bleuVoile};
+    --vert: {$vert};
+    --vert-fonce: {$vertFonce};
+
+    /* Thème clair par défaut */
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --texte: #1b2230;
+    --texte-faible: #5b6675;
+    --bordure: #e2e7ee;
+    --ombre: 0 1px 3px rgba(16, 28, 52, .12), 0 8px 24px rgba(16, 28, 52, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bleu: {$bleuSombre};
+      --bleu-fonce: {$sFonce};
+      --bleu-voile: {$sVoile};
+      --bg: #0d1117;
+      --surface: #161b22;
+      --texte: #e6edf3;
+      --texte-faible: #9aa7b4;
+      --bordure: #2a313c;
+      --ombre: 0 1px 3px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  /* L'attribut hidden doit gagner même sur les éléments display:flex
+     (la règle UA est écrasée par tout display auteur sinon). */
+  [hidden] { display: none !important; }
+
+  /* Icônes SVG inline : monochromes (currentColor), rendu identique
+     iOS/desktop — remplace les émojis aux glyphes disparates. */
+  .ico { width: 1.1em; height: 1.1em; flex: none; display: block; }
+  /* Les contrôles de formulaire n'héritent pas de la police par défaut
+     (Arial, interligne « normal ») : un <button class="btn"> serait alors
+     moins haut qu'un <a class="btn">. Chaque règle ne fixe que la taille. */
+  button, input, select, textarea { font: inherit; }
+  button, .btn {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--texte);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .75rem 1rem;
+    /* Safe areas hors media query : viewport-fit=cover s'applique aussi
+       en paysage (>640px), l'encoche ne doit jamais manger le contenu. */
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    background: var(--surface);
+    border-bottom: 1px solid var(--bordure);
+  }
+  header img.logo { height: 44px; width: auto; }
+  header h1 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--bleu);
+    margin: 0;
+  }
+  @media (max-width: 640px) {
+    header img.logo { height: 32px; }
+    header h1 {
+      font-size: .95rem;
+      min-width: 0; /* enfant flex : autorise le rétrécissement → ellipsis */
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--bordure);
+    border-radius: 12px;
+    box-shadow: var(--ombre);
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: .6rem 1rem;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: #fff;
+    background: var(--bleu);
+    transition: background .15s, transform .05s;
+  }
+  .btn:hover { background: var(--bleu-fonce); }
+  .btn:active { transform: translateY(1px); }
+  .btn.secondary {
+    background: transparent;
+    color: var(--bleu);
+    border-color: var(--bordure);
+  }
+  .btn.secondary:hover { background: var(--bleu-voile); }
+  .btn.accent { background: var(--vert); color: #1b2230; }
+  .btn.accent:hover { background: var(--vert-fonce); }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+  .btn:disabled:hover { background: var(--bleu); }
+  .btn.secondary:disabled:hover { background: transparent; }
+  .btn.accent:disabled:hover { background: var(--vert); }
+
+CSS;
+}
+
+/** En-tête commun : logo + titre de l'instance. */
+function theme_header(): string
+{
+    $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+    return '<header>' . "\n"
+        . '  <img class="logo" src="logo.png" alt="' . $h(SITE_LOGO_ALT) . '">' . "\n"
+        . '  <h1>' . $h(SITE_HEADING) . '</h1>' . "\n"
+        . '</header>' . "\n";
+}
+
 require __DIR__ . '/lib_access.php';
 require __DIR__ . '/lib_mask.php';
 require __DIR__ . '/lib_reperes.php';

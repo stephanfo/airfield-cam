@@ -62,39 +62,33 @@ header('Cache-Control: no-store, max-age=0');
 <title>Masque — <?= $h(SITE_TITLE) ?></title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <style>
-  /* Couleurs validées par CONFIG_SPEC (règle 'color'), voir index.php. */
-  :root {
-    --bleu: <?= $h(THEME_COLOR) ?>;
-    --vert: <?= $h(THEME_ACCENT) ?>;
-    --bg: #f4f6f9; --surface: #fff; --texte: #1b2230; --faible: #5b6675; --bordure: #e2e7ee;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0d1117; --surface: #161b22; --texte: #e6edf3; --faible: #9aa7b4; --bordure: #2a313c; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--texte); line-height: 1.45; }
+  /* Thème commun (variables clair/sombre, en-tête, boutons) : lib.php. */
+<?= theme_css() ?>
+  /* --- Éditeurs (même bloc dans reperes.php) --- */
   main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
-  h1 { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--bleu); }
-  p.intro { margin: 0 0 1rem; color: var(--faible); font-size: .9rem; }
-  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
-  button, select, a.btn {
-    font: inherit; font-size: .9rem; font-weight: 600; border-radius: 8px; cursor: pointer;
-    border: 1px solid var(--bordure); background: var(--surface); color: var(--texte);
-    padding: 0 .8rem; text-decoration: none; touch-action: manipulation;
-    /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
-    box-sizing: border-box; height: 2.35rem; display: inline-flex; align-items: center;
+  .titre { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--texte); }
+  p.intro { margin: 0 0 1rem; color: var(--texte-faible); font-size: .9rem; }
+  .outils { padding: .75rem; margin-bottom: 1rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .bar + .bar { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--bordure); }
+  select {
+    font-size: .9rem; border-radius: 9px; border: 1px solid var(--bordure);
+    background: var(--surface); color: var(--texte); padding: 0 .6rem;
   }
-  button.primary { background: var(--bleu); color: #fff; border-color: transparent; }
-  button:disabled { opacity: .45; cursor: default; }
-  button.on { outline: 2px solid var(--vert); }
-  .status { font-size: .85rem; color: var(--faible); }
+  /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
+  .bar .btn, .bar select { height: 2.35rem; padding-block: 0; font-size: .9rem; }
+  .btn.on { outline: 2px solid var(--vert); outline-offset: 1px; }
+  .status { font-size: .85rem; color: var(--texte-faible); }
   .choix label { font-size: .9rem; font-weight: 600; }
   .choix input[type=range] { flex: 1 1 12rem; max-width: 28rem; accent-color: var(--vert); }
-  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
+  .help { font-size: .82rem; color: var(--texte-faible); margin: 1rem 0 0; padding-left: 1.1rem; }
+  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+           box-shadow: var(--ombre); border: 1px solid var(--bordure);
            user-select: none; -webkit-user-select: none; touch-action: none; }
   .stage img { display: block; width: 100%; height: auto; }
   .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* --- Propre au masque --- */
   .stage.drawing { cursor: crosshair; }
   .zone { cursor: move; }
   .zone.sel .edge { stroke: var(--vert); stroke-width: 3; }
@@ -102,26 +96,28 @@ header('Cache-Control: no-store, max-age=0');
   .vertex { fill: var(--vert); stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: grab; }
   .draft { fill: rgba(174,205,71,.25); stroke: var(--vert); stroke-width: 2;
            stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+  details.card { padding: .6rem .9rem; margin-top: 1rem; }
+  details .bar { margin-top: .6rem; }
   textarea { width: 100%; min-height: 12rem; margin-top: .75rem; font-family: ui-monospace, Menlo, monospace;
-             font-size: .8rem; background: var(--surface); color: var(--texte);
-             border: 1px solid var(--bordure); border-radius: 8px; padding: .6rem; }
-  .help { font-size: .82rem; color: var(--faible); margin: .75rem 0 0; padding-left: 1.1rem; }
-  [hidden] { display: none !important; }
+             font-size: .8rem; background: var(--bg); color: var(--texte);
+             border: 1px solid var(--bordure); border-radius: 9px; padding: .6rem; }
 </style>
 </head>
 <body>
+<?= theme_header() ?>
 <main>
-  <h1>Éditeur du masque de confidentialité</h1>
+  <h2 class="titre">Éditeur du masque de confidentialité</h2>
   <p class="intro">Dessinez les zones à masquer sur une image originale (la dernière, ou une image de jour choisie dans « Image »), puis
     <b>Enregistrer</b> : le masque est aussitôt appliqué à toutes les images servies sans le droit
     « original ». <?= MASK_SOURCE === 'data'
         ? 'Masque en service : enregistré depuis cet éditeur.'
         : 'Masque en service : celui de <code>config.php</code>.' ?></p>
 
+  <div class="card outils">
   <div class="bar">
-    <button class="primary" id="add">Nouvelle zone</button>
-    <button id="finish" hidden>Terminer la zone</button>
-    <button id="cancel" hidden>Annuler</button>
+    <button class="btn" id="add">Nouvelle zone</button>
+    <button class="btn secondary" id="finish" hidden>Terminer la zone</button>
+    <button class="btn secondary" id="cancel" hidden>Annuler</button>
     <select id="type" disabled aria-label="Type de la zone sélectionnée">
       <option value="opaque">Opaque</option>
       <option value="blur">Floue</option>
@@ -136,10 +132,10 @@ header('Cache-Control: no-store, max-age=0');
       <option value="7">Flou fort</option>
       <option value="8">Flou très fort</option>
     </select>
-    <button id="del" disabled>Supprimer la zone</button>
-    <button class="primary" id="save" disabled>Enregistrer</button>
-    <button id="server" title="Image telle que les adhérents la reçoivent avec le masque ACTUELLEMENT en service">Masque en service</button>
-    <a class="btn" href="./">Retour à la webcam</a>
+    <button class="btn secondary" id="del" disabled>Supprimer la zone</button>
+    <button class="btn accent" id="save" disabled>Enregistrer</button>
+    <button class="btn secondary" id="server" title="Image telle que les adhérents la reçoivent avec le masque ACTUELLEMENT en service">Masque en service</button>
+    <a class="btn secondary" href="./">Retour à la webcam</a>
     <span class="status" id="status"></span>
   </div>
   <!-- Image de travail : la dernière par défaut ; un jour de l'archive pour
@@ -149,6 +145,7 @@ header('Cache-Control: no-store, max-age=0');
     <select id="jour"><option value="">Dernière image</option></select>
     <input type="range" id="curseur" min="0" max="0" value="0" hidden aria-label="Heure de l'image">
     <span class="status" id="heure"></span>
+  </div>
   </div>
 
   <div class="stage" id="stage">
@@ -171,10 +168,10 @@ header('Cache-Control: no-store, max-age=0');
 
   <p class="status" id="saved" role="status"></p>
 
-  <details>
+  <details class="card">
     <summary class="status">Bloc pour <code>config.php</code> (copie de secours)</summary>
     <textarea id="out" readonly spellcheck="false" aria-label="Bloc à coller dans config.php"></textarea>
-    <div class="bar"><button id="copy">Copier le bloc</button><span class="status" id="copied"></span></div>
+    <div class="bar"><button class="btn secondary" id="copy">Copier le bloc</button><span class="status" id="copied"></span></div>
   </details>
 
   <ul class="help">

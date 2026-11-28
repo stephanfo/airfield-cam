@@ -56,45 +56,42 @@ header('Cache-Control: no-store, max-age=0');
 <title>Repères — <?= $h(SITE_TITLE) ?></title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <style>
-  /* Couleurs validées par CONFIG_SPEC (règle 'color'), voir index.php. */
-  :root {
-    --bleu: <?= $h(THEME_COLOR) ?>;
-    --vert: <?= $h(THEME_ACCENT) ?>;
-    --bg: #f4f6f9; --surface: #fff; --texte: #1b2230; --faible: #5b6675; --bordure: #e2e7ee;
-    --alerte: #b54708;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0d1117; --surface: #161b22; --texte: #e6edf3; --faible: #9aa7b4; --bordure: #2a313c;
-            --alerte: #f5a35c; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--texte); line-height: 1.45; }
+  /* Thème commun (variables clair/sombre, en-tête, boutons) : lib.php. */
+<?= theme_css() ?>
+  :root { --alerte: #b54708; }
+  @media (prefers-color-scheme: dark) { :root { --alerte: #f5a35c; } }
+
+  /* --- Éditeurs (même bloc dans mask.php) --- */
   main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
-  h1 { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--bleu); }
-  h2 { font-size: .95rem; margin: 1.25rem 0 .5rem; }
-  p.intro { margin: 0 0 1rem; color: var(--faible); font-size: .9rem; }
-  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
-  button, a.btn, select, input:not([type=range]) {
-    font: inherit; font-size: .9rem; border-radius: 8px;
-    border: 1px solid var(--bordure); background: var(--surface); color: var(--texte);
-    padding: .45rem .8rem;
+  .titre { font-size: 1.1rem; margin: 0 0 .25rem; color: var(--texte); }
+  p.intro { margin: 0 0 1rem; color: var(--texte-faible); font-size: .9rem; }
+  .outils { padding: .75rem; margin-bottom: 1rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .bar + .bar { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--bordure); }
+  select {
+    font-size: .9rem; border-radius: 9px; border: 1px solid var(--bordure);
+    background: var(--surface); color: var(--texte); padding: 0 .6rem;
   }
-  button, a.btn { font-weight: 600; cursor: pointer; text-decoration: none; touch-action: manipulation; }
-  button.primary { background: var(--bleu); color: #fff; border-color: transparent; }
-  button:disabled { opacity: .45; cursor: default; }
-  button.on { outline: 2px solid var(--vert); }
-  .status { font-size: .85rem; color: var(--faible); }
   /* Hauteur fixe : un <select> ne mesure pas comme un <button> à padding égal. */
-  .bar button, .bar a.btn, .bar select { box-sizing: border-box; height: 2.35rem; padding-block: 0;
-    display: inline-flex; align-items: center; }
+  .bar .btn, .bar select { height: 2.35rem; padding-block: 0; font-size: .9rem; }
+  .btn.on { outline: 2px solid var(--vert); outline-offset: 1px; }
+  .status { font-size: .85rem; color: var(--texte-faible); }
   .choix label { font-size: .9rem; font-weight: 600; }
   .choix input[type=range] { flex: 1 1 12rem; max-width: 28rem; accent-color: var(--vert); }
-  .warn { color: var(--alerte); font-size: .85rem; }
-  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden;
+  .help { font-size: .82rem; color: var(--texte-faible); margin: 1rem 0 0; padding-left: 1.1rem; }
+  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+           box-shadow: var(--ombre); border: 1px solid var(--bordure);
            user-select: none; -webkit-user-select: none; touch-action: none; }
   .stage img { display: block; width: 100%; height: auto; }
   .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* --- Propre aux repères --- */
+  h2 { font-size: .95rem; margin: 0 0 .5rem; }
+  input:not([type=range]) {
+    font-size: .9rem; border-radius: 9px; border: 1px solid var(--bordure);
+    background: var(--bg); color: var(--texte); padding: .4rem .6rem;
+  }
+  .warn { color: var(--alerte); font-size: .85rem; }
   .stage.placing { cursor: crosshair; }
   .pt { cursor: grab; }
   .pt circle { fill: var(--vert); stroke: #000; stroke-width: 1.5; }
@@ -104,26 +101,30 @@ header('Cache-Control: no-store, max-age=0');
   .ws-place { fill: rgba(0,0,0,.35); stroke: #ffd54a; stroke-width: 2; stroke-dasharray: 3 3; pointer-events: none; }
   .ws-place-t { fill: #ffd54a; font-size: 12px; font-weight: 600; pointer-events: none; }
   .ws-opts { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .5rem; }
-  .ws-opts label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; color: var(--faible); }
+  .ws-opts label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; color: var(--texte-faible); }
+  .ws-opts select { height: 2.35rem; }
   .ws { fill: rgba(255,255,255,.12); stroke: #fff; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; }
-  .layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+  .layout { display: grid; grid-template-columns: 1fr; gap: 1rem; align-items: start; }
   @media (min-width: 900px) { .layout { grid-template-columns: 1fr 280px; } }
+  .panneau { padding: .75rem; }
+  .panneau .status { margin: .5rem 0 0; }
+  .liste { padding: .75rem .9rem; margin-top: 1rem; }
   table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   td, th { padding: .3rem .25rem; text-align: left; vertical-align: middle; }
-  th { color: var(--faible); font-weight: 600; font-size: .8rem; }
-  tr.sel td { background: color-mix(in srgb, var(--vert) 18%, transparent); }
+  th { color: var(--texte-faible); font-weight: 600; font-size: .8rem; }
+  tr.sel td { background: var(--bleu-voile); }
   td input.nom { width: 100%; min-width: 10rem; }
   td input.km { width: 6rem; }
   td .warn { display: block; }
-  .vignette { background: #000; border-radius: 10px; overflow: hidden; }
+  td .btn { font-size: .85rem; padding: .35rem .7rem; }
+  .vignette { background: #000; border-radius: 9px; overflow: hidden; }
   .vignette canvas { display: block; width: 100%; height: auto; }
-  .help { font-size: .82rem; color: var(--faible); margin: .75rem 0 0; padding-left: 1.1rem; }
-  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+<?= theme_header() ?>
 <main>
-  <h1>Repères de visibilité</h1>
+  <h2 class="titre">Repères de visibilité</h2>
   <p class="intro">Posez sur l'image des points remarquables (clocher, château d'eau, village,
     colline) avec leur distance depuis la caméra : les adhérents les voient sur la webcam et
     jugent la visibilité selon le plus lointain qu'ils distinguent. Encadrez aussi la manche à
@@ -133,12 +134,13 @@ header('Cache-Control: no-store, max-age=0');
     sur la webcam. Enregistrer depuis cette page le remplace.</p>
 <?php endif; ?>
 
+  <div class="card outils">
   <div class="bar">
-    <button class="primary" id="add">Ajouter un repère</button>
-    <button id="frame-ws">Encadrer la manche à air</button>
-    <button id="del-ws" disabled>Retirer la manche à air</button>
-    <button class="primary" id="save" disabled>Enregistrer</button>
-    <a class="btn" href="./">Retour à la webcam</a>
+    <button class="btn" id="add">Ajouter un repère</button>
+    <button class="btn secondary" id="frame-ws">Encadrer la manche à air</button>
+    <button class="btn secondary" id="del-ws" disabled>Retirer la manche à air</button>
+    <button class="btn accent" id="save" disabled>Enregistrer</button>
+    <a class="btn secondary" href="./">Retour à la webcam</a>
     <span class="status" id="status"></span>
   </div>
   <!-- Image de travail : la dernière par défaut ; une image de jour de
@@ -149,6 +151,7 @@ header('Cache-Control: no-store, max-age=0');
     <input type="range" id="curseur" min="0" max="0" value="0" hidden aria-label="Heure de l'image">
     <span class="status" id="heure"></span>
   </div>
+  </div>
 
   <div class="layout">
     <div>
@@ -158,7 +161,7 @@ header('Cache-Control: no-store, max-age=0');
       </div>
       <p class="status" id="saved" role="status"></p>
     </div>
-    <div>
+    <div class="card panneau">
       <div class="vignette" id="vignette" hidden><canvas id="ws-canvas" width="280" height="200"></canvas></div>
       <p class="status" id="ws-status"></p>
       <div class="ws-opts" id="ws-opts" hidden>
@@ -180,12 +183,14 @@ header('Cache-Control: no-store, max-age=0');
     </div>
   </div>
 
+  <section class="card liste">
   <h2>Repères</h2>
   <table>
     <thead><tr><th>Nom</th><th>Distance</th><th></th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
   <p class="status" id="empty">Aucun repère : cliquez « Ajouter un repère », puis sur l'image.</p>
+  </section>
 
   <ul class="help">
     <li><b>Ajouter un repère</b>, puis cliquez sur l'image à son emplacement ; saisissez son nom et sa distance en km.
@@ -322,7 +327,7 @@ header('Cache-Control: no-store, max-age=0');
       km.addEventListener('focus', () => select(i, false));
       tdKm.append(km, document.createTextNode(' km'));
       const tdDel = document.createElement('td');
-      const del = Object.assign(document.createElement('button'), { textContent: 'Supprimer', type: 'button' });
+      const del = Object.assign(document.createElement('button'), { textContent: 'Supprimer', type: 'button', className: 'btn secondary' });
       del.addEventListener('click', () => { points.splice(i, 1); sel = -1; renderRows(); render(); });
       tdDel.append(del);
       tr.append(tdNom, tdKm, tdDel);

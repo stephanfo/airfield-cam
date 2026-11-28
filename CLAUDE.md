@@ -75,7 +75,9 @@ par git).
 
 - `lib.php` — fonctions partagées. `snap_root()` = `__DIR__ . '/snap'`
   (même layout dev et prod). Parcours de l'arbre `AAAA/MM/JJ` via
-  `scan_dirs()`/`list_day_dir()`.
+  `scan_dirs()`/`list_day_dir()`. Thème commun des trois pages :
+  `theme_css()` (variables clair/sombre, en-tête, `.btn`, `.card`) et
+  `theme_header()`.
 - `lib_access.php` — jeton (`?t=` ou cookie) → droits ; 404 générique.
 - `lib_mask.php` — rendu du masque (GD), cache `cache/<empreinte>/`,
   `serve_image()`, `cleanup_cache()`.

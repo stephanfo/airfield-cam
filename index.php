@@ -87,43 +87,6 @@ $windowLabel = (static function (int $s): string {
     return $reste === 0 ? $heures . ' h' : $heures . ' h ' . $reste . ' min';
 })(EFFECTIVE_WINDOW_SECONDS);
 
-/**
- * Teintes dérivées de THEME_COLOR / THEME_ACCENT.
- *
- * Les couleurs de base venaient de la config, mais tout ce qui en dérivait
- * restait en dur : le survol repassait au bleu d'origine, et le thème sombre
- * écrasait purement THEME_COLOR — une instance aux couleurs personnalisées
- * n'en voyait donc aucune trace chez les visiteurs en mode sombre.
- *
- * Calculées en PHP plutôt qu'avec `color-mix()` en CSS : la valeur est déjà
- * validée comme littéral hexadécimal (CONFIG_SPEC), le calcul est trivial, et
- * le résultat ne demande ni `@supports` ni repli en dur — un repli en dur
- * étant précisément le bug corrigé ici.
- *
- * Un éventuel canal alpha de la config n'est pas repris dans les dérivées :
- * survol et voile ont leur propre opacité.
- *
- * @param float $keep   Part de la couleur conservée (0.8 = 80 %).
- * @param int   $toward Cible du mélange : 0 pour assombrir, 255 pour éclaircir.
- */
-$rgb = static function (string $hex): array {
-    $x = ltrim($hex, '#');
-    if (strlen($x) === 3 || strlen($x) === 4) {
-        $x = (string)preg_replace('/(.)/', '$1$1', $x);
-    }
-    return [hexdec(substr($x, 0, 2)), hexdec(substr($x, 2, 2)), hexdec(substr($x, 4, 2))];
-};
-$shade = static function (string $hex, float $keep, int $toward) use ($rgb): string {
-    $m = static fn(int $c): int => (int)round($keep * $c + (1 - $keep) * $toward);
-    [$r, $g, $b] = $rgb($hex);
-    return sprintf('#%02x%02x%02x', $m($r), $m($g), $m($b));
-};
-/** Voile translucide de la couleur (fonds de survol discrets). */
-$tint = static function (string $hex, float $alpha) use ($rgb): string {
-    [$r, $g, $b] = $rgb($hex);
-    return sprintf('rgba(%d, %d, %d, %s)', $r, $g, $b, rtrim(rtrim(number_format($alpha, 3, '.', ''), '0'), '.'));
-};
-
 // Open Graph : les crawlers ne résolvent pas le relatif, d'où SITE_BASE_URL.
 // SITE_OG_IMAGE accepte les deux formes — chemin relatif à SITE_BASE_URL, ou
 // URL absolue (image hébergée sur un CDN). Préfixer une absolue donnerait
@@ -132,10 +95,6 @@ $tint = static function (string $hex, float $alpha) use ($rgb): string {
 // $ogBase normalise aussi le slash final que og:url omettait quand
 // SITE_BASE_URL était configurée sans (og:image, lui, le corrigeait déjà :
 // les deux balises annonçaient alors des URLs incohérentes).
-// Variante éclaircie de THEME_COLOR pour le thème sombre : calculée une fois
-// ici, le bloc @media s'en sert trois fois.
-$bleuSombre = $shade(THEME_COLOR, .7, 255);
-
 $ogBase  = rtrim(SITE_BASE_URL, '/') . '/';
 $ogImage = preg_match('~^(?:https?:)?//~i', SITE_OG_IMAGE) === 1
     ? SITE_OG_IMAGE
@@ -181,89 +140,11 @@ if (ACCESS_MODE !== 'token') {
 <meta property="og:image:height" content="630">
 <?php endif; ?>
 <style>
-  /* THEME_COLOR / THEME_ACCENT : la garantie vient de la validation de
-     config (CONFIG_SPEC, règle 'color' dans lib.php), pas de $h() —
-     <style> est un élément à texte brut, l'échappement HTML n'y neutralise
-     aucune syntaxe CSS. */
-  :root {
-    --bleu: <?= $h(THEME_COLOR) ?>;
-    --bleu-fonce: <?= $shade(THEME_COLOR, .8, 0) ?>;
-    --bleu-voile: <?= $tint(THEME_COLOR, .08) ?>;
-    --vert: <?= $h(THEME_ACCENT) ?>;
-    --vert-fonce: <?= $shade(THEME_ACCENT, .8, 0) ?>;
-
-    /* Thème clair par défaut */
-    --bg: #f4f6f9;
-    --surface: #ffffff;
-    --texte: #1b2230;
-    --texte-faible: #5b6675;
-    --bordure: #e2e7ee;
-    --ombre: 0 1px 3px rgba(16, 28, 52, .12), 0 8px 24px rgba(16, 28, 52, .06);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      /* Éclairci pour rester lisible sur fond sombre, mais dérivé de
-         THEME_COLOR : la valeur en dur qui était ici privait de toute couleur
-         personnalisée les visiteurs en mode sombre. Le facteur 0.7 reproduit
-         le contraste de l'ancienne valeur (5.0 sur --surface, AA).
-         Les trois teintes sont redéfinies explicitement — --bleu-fonce et
-         --bleu-voile portent des littéraux, pas des var(--bleu), donc rien
-         ne suit tout seul. */
-      --bleu: <?= $bleuSombre ?>;
-      --bleu-fonce: <?= $shade($bleuSombre, .8, 0) ?>;
-      --bleu-voile: <?= $tint($bleuSombre, .12) ?>;
-      --bg: #0d1117;
-      --surface: #161b22;
-      --texte: #e6edf3;
-      --texte-faible: #9aa7b4;
-      --bordure: #2a313c;
-      --ombre: 0 1px 3px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
-    }
-  }
-
-  * { box-sizing: border-box; }
-  html, body { margin: 0; }
-  /* L'attribut hidden doit gagner même sur les éléments display:flex
-     (la règle UA est écrasée par tout display auteur sinon). */
-  [hidden] { display: none !important; }
-
-  /* Icônes SVG inline : monochromes (currentColor), rendu identique
-     iOS/desktop — remplace les émojis aux glyphes disparates. */
-  .ico { width: 1.1em; height: 1.1em; flex: none; display: block; }
-  /* Les contrôles de formulaire n'héritent pas de la police par défaut
-     (Arial, interligne « normal ») : un <button class="btn"> serait alors
-     moins haut qu'un <a class="btn">. Chaque règle ne fixe que la taille. */
-  button, input, select, textarea { font: inherit; }
-  button, .btn, .tab, .ctrl, .speed {
+  /* Thème commun (variables clair/sombre, en-tête, boutons) : lib.php. */
+<?= theme_css() ?>
+  .tab, .ctrl, .speed {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-  }
-  body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--texte);
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: .75rem;
-    padding: .75rem 1rem;
-    /* Safe areas hors media query : viewport-fit=cover s'applique aussi
-       en paysage (>640px), l'encoche ne doit jamais manger le contenu. */
-    padding-left: max(1rem, env(safe-area-inset-left));
-    padding-right: max(1rem, env(safe-area-inset-right));
-    background: var(--surface);
-    border-bottom: 1px solid var(--bordure);
-  }
-  header img.logo { height: 44px; width: auto; }
-  header h1 {
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--bleu);
-    margin: 0;
   }
 
   main {
@@ -404,32 +285,6 @@ if (ACCESS_MODE !== 'token') {
     gap: .5rem;
     margin-top: 1rem;
   }
-  .btn {
-    appearance: none;
-    border: 1px solid transparent;
-    border-radius: 9px;
-    padding: .6rem 1rem;
-    font-size: .95rem;
-    font-weight: 600;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    gap: .45rem;
-    color: #fff;
-    background: var(--bleu);
-    transition: background .15s, transform .05s;
-  }
-  .btn:hover { background: var(--bleu-fonce); }
-  .btn:active { transform: translateY(1px); }
-  .btn.secondary {
-    background: transparent;
-    color: var(--bleu);
-    border-color: var(--bordure);
-  }
-  .btn.secondary:hover { background: var(--bleu-voile); }
-  .btn.accent { background: var(--vert); color: #1b2230; }
-  .btn.accent:hover { background: var(--vert-fonce); }
 
   .api {
     margin-top: 1.25rem;
@@ -679,14 +534,6 @@ if (ACCESS_MODE !== 'token') {
 
   /* --- Mobile : layout bord à bord, contrôles en grille, cibles 44px+ --- */
   @media (max-width: 640px) {
-    header img.logo { height: 32px; }
-    header h1 {
-      font-size: .95rem;
-      min-width: 0; /* enfant flex : autorise le rétrécissement → ellipsis */
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
 
     main { padding: 0 0 1rem; }
 
@@ -756,11 +603,7 @@ if (ACCESS_MODE !== 'token') {
 </head>
 <body data-mode="live">
 
-<header>
-  <img class="logo" src="logo.png" alt="<?= $h(SITE_LOGO_ALT) ?>">
-  <h1><?= $h(SITE_HEADING) ?></h1>
-</header>
-
+<?= theme_header() ?>
 <main>
   <div class="tabs" role="tablist">
     <button class="tab active" id="tab-live" role="tab"><span class="tabdot" aria-hidden="true"></span>Live</button>
