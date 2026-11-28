@@ -32,6 +32,9 @@ pour un sous-dossier, `/` pour une installation à la racine du domaine.
 - [ ] Dossier `cache/` (à côté de l'app) inscriptible par le serveur web. Il
       est créé à la première image masquée ; s'il ne peut pas l'être, l'app
       masque à chaque requête (plus de CPU, aucune fuite).
+- [ ] PHP servi par **PHP-FPM** (un `phpinfo()` temporaire affiche
+      « Server API : FPM/FastCGI »). Sans lui, `images.php` ne préchauffe pas le cache des images masquées : le
+      timelapse fonctionne, mais ralentit à la première lecture des images.
 - [ ] Dossier `data/` (à côté de l'app) créable ou inscriptible par le
       serveur web : l'éditeur y enregistre le masque (`data/mask.json`).
       Sinon « Enregistrer » échoue en le disant ; le bloc `PRIVACY_MASK`

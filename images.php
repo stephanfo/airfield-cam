@@ -166,3 +166,12 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, max-age=0');
 header('X-Content-Type-Options: nosniff');
 echo json_encode($payload, JSON_UNESCAPED_SLASHES);
+
+// Réponse envoyée : préchauffage du cache des images masquées de la fenêtre
+// (voir mask_warm). Seulement sous PHP-FPM, où la connexion se ferme d'abord ;
+// ailleurs, le visiteur attendrait le travail : on s'en passe.
+if ($range === null && function_exists('fastcgi_finish_request')) {
+    fastcgi_finish_request();
+    ignore_user_abort(true);
+    mask_warm($imgs);
+}

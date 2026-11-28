@@ -117,6 +117,10 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 - Renvoie un tableau ordonné (ancien → récent).
 - Sert de source à la vue timelapse et au refresh de l'image courante.
 - Déclenche le cleanup paresseux (voir §5).
+- Sous PHP-FPM, une fois la réponse envoyée (`fastcgi_finish_request`),
+  préchauffe le cache des images masquées de la fenêtre (`mask_warm`, voir
+  le masque ci-dessous). Ailleurs (`php -S`, mod_php), rien : le visiteur
+  attendrait ce travail.
 - **CORS** : renvoie `Access-Control-Allow-Origin` (+ `Vary: Origin`) pour
   les origines de la liste blanche `CORS_ALLOWED_ORIGINS` (vide par défaut,
   voir `config.example.php`). Lecture seule, données non sensibles. La page
@@ -174,6 +178,13 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
   Un original de moins de 10 s (upload FTP peut-être en cours) est masqué
   mais pas mis en cache. Un `cache/` non inscriptible coûte du CPU, jamais
   une fuite.
+- Préchauffage (`mask_warm`, depuis `images.php` après sa réponse) : masque
+  les images de la fenêtre encore absentes du cache, du plus récent au plus
+  ancien, dans un budget de 5 s (`MASK_WARM_SECONDS`), un seul passage à la
+  fois (verrou non bloquant `cache/.warm.lock`). Il s'arrête au premier rendu
+  qui échoue ou qui n'aboutit pas en cache. Pure optimisation : le timelapse
+  trouve ses images prêtes au lieu de les faire masquer à la cadence de la
+  lecture.
 - **Échec fermé** : JPEG illisible ou tronqué, avertissement GD, erreur →
   503, jamais l'original. Masque non vide sans GD → l'app refuse de démarrer.
   `latest.php` se rabat sur l'une des deux images précédentes si la dernière
@@ -372,7 +383,12 @@ serveur (`now`) corrigée du décalage d'horloge client, pas l'horloge locale.
     pour ne pas l'écraser.
 - Masque : ~100 ms par image en 1080p, une seule fois (cache). Avec ~120
   images/h, la charge est négligeable ; seule la première lecture d'une
-  image non encore masquée paie ce coût.
+  image non encore masquée paie ce coût — et, sous PHP-FPM, le préchauffage
+  le paie d'avance.
+- Lecture du timelapse : le navigateur charge 4 images d'avance en parallèle
+  et n'avance que sur une image prête. Si le serveur masque moins vite que la
+  cadence (cache froid), la lecture ralentit (« chargement… ») au lieu de
+  sauter ou de se figer — changer `src` annulerait l'image en cours.
 
 ---
 

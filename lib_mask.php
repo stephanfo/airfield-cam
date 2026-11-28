@@ -200,8 +200,7 @@ function mask_blurred_copy($img, int $w, int $h, int $level = MASK_BLUR_DEFAULT)
  */
 function masked_image(array $img): ?array
 {
-    $rel = snap_rel($img['path']);
-    $cached = cache_root() . '/' . mask_version() . '/' . $rel;
+    $cached = mask_cache_path($img);
     if (is_file($cached) && filesize($cached) > 0) {
         return ['file' => $cached];
     }
@@ -228,6 +227,83 @@ function masked_image(array $img): ?array
         }
     }
     return ['bytes' => $bytes];
+}
+
+/** Emplacement en cache de la version masquée d'une image. */
+function mask_cache_path(array $img): string
+{
+    return cache_root() . '/' . mask_version() . '/' . snap_rel($img['path']);
+}
+
+/** Budget (s) du préchauffage du cache, après la réponse de images.php. */
+const MASK_WARM_SECONDS = 5;
+
+/**
+ * Préchauffe le cache : masque, dans le budget de temps, les images de la
+ * liste qui n'ont pas encore de version masquée. Renvoie le nombre rendu.
+ *
+ * Sans cron, c'est images.php qui l'appelle une fois sa réponse envoyée
+ * (fastcgi_finish_request) : le visiteur ne l'attend pas, et le timelapse
+ * trouve ses images prêtes au lieu de les faire masquer à la cadence de la
+ * lecture. Pure optimisation : rien ici n'est une condition de correction.
+ *
+ *   - du plus récent au plus ancien : en régime établi, seules les images
+ *     arrivées depuis le dernier passage manquent ; et sur un cache vide (masque
+ *     changé), un timelapse lancé depuis le début ne refait pas le même travail ;
+ *   - un seul passage à la fois (verrou non bloquant) : tous les visiteurs
+ *     pollent images.php, un seul processus PHP est occupé ;
+ *   - images trop jeunes ignorées (MASK_CACHE_MIN_AGE : upload possiblement
+ *     en cours, elles ne seraient pas mises en cache) ;
+ *   - arrêt au premier rendu qui échoue ou qui n'aboutit pas en cache (dossier
+ *     non inscriptible) : insister brûlerait le budget à chaque appel pour rien.
+ *
+ * @param list<array{path:string,name:string,ts:int}> $imgs
+ */
+function mask_warm(array $imgs, float $budget = MASK_WARM_SECONDS): int
+{
+    if (MASK_ZONES === []) {
+        return 0;
+    }
+    $now = time();
+    $todo = [];
+    foreach (array_reverse($imgs) as $img) {
+        $mt = @filemtime($img['path']);
+        if ($mt !== false && $now - $mt >= MASK_CACHE_MIN_AGE && !is_file(mask_cache_path($img))) {
+            $todo[] = $img;
+        }
+    }
+    if ($todo === []) {
+        return 0;
+    }
+    $root = cache_root();
+    if (!is_dir($root) && !@mkdir($root, 0755, true)) {
+        return 0;
+    }
+    $lock = @fopen($root . '/.warm.lock', 'c');
+    if ($lock === false) {
+        return 0;
+    }
+    if (!flock($lock, LOCK_EX | LOCK_NB)) {
+        fclose($lock);
+        return 0;
+    }
+    $t0 = microtime(true);
+    $n = 0;
+    foreach ($todo as $img) {
+        if (microtime(true) - $t0 >= $budget) {
+            break;
+        }
+        if (is_file(mask_cache_path($img))) {
+            continue;   // servie entre-temps par image.php
+        }
+        if (masked_image($img) === null || !is_file(mask_cache_path($img))) {
+            break;
+        }
+        $n++;
+    }
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    return $n;
 }
 
 /**
