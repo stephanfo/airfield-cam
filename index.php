@@ -537,6 +537,10 @@ if (ACCESS_MODE !== 'token') {
 
     main { padding: 0 0 1rem; }
 
+    /* Vignette manche à air : la légende mangeait la moitié de l'image. Cachée à
+       l'œil seulement, les lecteurs d'écran la lisent toujours. */
+    .ws figcaption { clip-path: inset(50%); width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; }
+
     .tabs {
       display: flex;
       width: 100%;
