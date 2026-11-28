@@ -273,19 +273,19 @@ v_apres="$(curl -s -b "$J" "$URL/images.php" | php -r 'echo json_decode(stream_g
 curl -s -b "$J" "$URL/image.php?f=$RECENTE_REL" -o "$TMP/masquee2.jpg"
 php -r '$i = imagecreatefromjpeg($argv[1]); exit((imagecolorat($i, 300, 250) & 0xFF) < 60 ? 0 : 1);' "$TMP/masquee2.jpg" \
     && ok 'nouveau masque appliqué (image entière opaque)' || ko 'nouveau masque non appliqué'
-# Niveau de flou (clé 'level', zones floues seulement, -2 à 5, omise au défaut 3).
+# Niveau de flou (clé 'level', zones floues seulement, 1 à 8, omise au défaut 6).
 flou() { echo "[{\"type\":\"blur\",$1\"points\":[[0,0],[100,0],[100,100],[0,100]]}]"; }
-for l in -3 6 '"3"' 2.5; do
+for l in 0 9 '"6"' 2.5; do
     c="$(post "$(flou "\"level\":$l,")" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
     [ "$c" = 422 ] && ok "422  niveau de flou $l refusé" || ko "$c  niveau de flou $l accepté"
 done
-c="$(post "$(flou '"level":3,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
-[ "$c" = 200 ] && ! grep -q level "$APP/data/mask.json" && ok 'niveau 3 (défaut) : enregistré sans « level »' \
+c="$(post "$(flou '"level":6,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR")"
+[ "$c" = 200 ] && ! grep -q level "$APP/data/mask.json" && ok 'niveau 6 (défaut) : enregistré sans « level »' \
     || ko "$c  niveau par défaut mal enregistré"
 v_defaut="$(curl -s -b "$J" "$URL/images.php" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["images"][0]["url"];')"
 post "$(flou '')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
 [ "$v_defaut" = "$(curl -s -b "$J" "$URL/images.php" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["images"][0]["url"];')" ] \
-    && ok 'sans « level » = niveau 3 : même empreinte, même cache' || ko 'niveau 3 et absence de niveau divergent'
+    && ok 'sans « level » = niveau 6 : même empreinte, même cache' || ko 'niveau 6 et absence de niveau divergent'
 ecart() {  # contraste max-min sur la zone du damier de l'image servie
     curl -s -b "$J" "$URL/image.php?f=$RECENTE_REL" -o "$TMP/niv.jpg"
     php -r '$i = imagecreatefromjpeg($argv[1]); $min = 255; $max = 0;
@@ -293,18 +293,18 @@ ecart() {  # contraste max-min sur la zone du damier de l'image servie
             $v = imagecolorat($i, $x, $y) & 0xFF; $min = min($min, $v); $max = max($max, $v); }
         echo $max - $min;' "$TMP/niv.jpg"
 }
-post "$(flou '"level":1,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
-grep -q '"level": 1' "$APP/data/mask.json" && ok 'niveau 1 enregistré' || ko 'niveau 1 non enregistré'
+post "$(flou '"level":4,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
+grep -q '"level": 4' "$APP/data/mask.json" && ok 'niveau 4 enregistré' || ko 'niveau 4 non enregistré'
 e1="$(ecart)"; md1="$(md5f "$TMP/niv.jpg")"
-post "$(flou '"level":5,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
+post "$(flou '"level":8,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
 e5="$(ecart)"
 [ "$md1" != "$(md5f "$TMP/niv.jpg")" ] && [ "$e5" -le "$e1" ] && [ "$e1" -lt 60 ] \
-    && ok "niveaux 1 et 5 rendus différemment, 1 reste flou (contraste $e1 ≥ $e5)" \
-    || ko "rendu des niveaux inattendu (contraste niveau 1 : $e1, niveau 5 : $e5)"
-post "$(flou '"level":-2,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
-grep -q '"level": -2' "$APP/data/mask.json" && en2="$(ecart)" && [ "$en2" -gt "$e1" ] \
-    && ok "niveau -2 (adoucissement) enregistré, plus léger que le 1 (contraste $en2 > $e1)" \
-    || ko "niveau -2 non enregistré ou pas plus léger (contraste ${en2:-?}, niveau 1 : $e1)"
+    && ok "niveaux 4 et 8 rendus différemment, 4 reste flou (contraste $e1 ≥ $e5)" \
+    || ko "rendu des niveaux inattendu (contraste niveau 4 : $e1, niveau 8 : $e5)"
+post "$(flou '"level":1,')" -H "$JSONH" -H "$SAME" "$URL/mask.php?t=$BUR" >/dev/null
+grep -q '"level": 1' "$APP/data/mask.json" && en2="$(ecart)" && [ "$en2" -gt "$e1" ] \
+    && ok "niveau 1 (adoucissement) enregistré, plus léger que le 4 (contraste $en2 > $e1)" \
+    || ko "niveau 1 non enregistré ou pas plus léger (contraste ${en2:-?}, niveau 4 : $e1)"
 echo '[{"type":"opaque","level":2,"points":[[0,0],[50,0],[0,50]]}]' > "$APP/data/mask.json"
 [ "$(code -b "$J" "$URL/image.php?f=$RECENTE_REL")" = 500 ] && ok 'niveau sur une zone opaque (fichier) : refus' \
     || ko 'niveau sur une zone opaque accepté'

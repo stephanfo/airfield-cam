@@ -26,30 +26,33 @@ declare(strict_types=1);
 /**
  * Version de l'algorithme de rendu. L'incrémenter quand le rendu change (flou
  * plus fort, autre couleur) : l'empreinte change, le cache est régénéré.
+ * 2 : niveaux de flou renumérotés de 1 à 8 (un 'level' enregistré change de
+ * sens).
  */
-const MASK_ALGO_VERSION = 1;
+const MASK_ALGO_VERSION = 2;
 
 /** Aplat des zones opaques. */
 const MASK_OPAQUE_RGB = [32, 32, 32];
 
 /**
- * Niveau de flou (clé 'level' d'une zone floue) → [N, M, passes] : l'image
- * est ramenée à 1/N de sa taille, ré-agrandie à 1/M, floutée `passes` fois.
- * Le niveau 3 (défaut) est le flou d'origine, d'où une empreinte inchangée
- * pour les masques sans 'level'. Les niveaux 1 à 5 masquent : visages et
- * plaques y restent illisibles.
- * Les niveaux 0, -1 et -2 (très léger, minimal, adoucissement) ont été ajoutés
- * en dessous, sans renuméroter les masques déjà enregistrés. Ils allègent
- * aussi l'étage intermédiaire (1/4, moins de passes) : à 1/8 et 6 passes,
- * réduire N seul ne changeait presque rien. Ils ne masquent plus vraiment :
- * un grand texte ou un visage proches de la caméra peuvent redevenir
- * lisibles, dès le niveau -1 et nettement au niveau -2.
+ * Niveau de flou (clé 'level' d'une zone floue), de 1 (le plus léger) à 8
+ * (le plus fort) → [N, M, passes] : l'image est ramenée à 1/N de sa taille,
+ * ré-agrandie à 1/M, floutée `passes` fois, puis remise à taille réelle.
+ *
+ * - 4 à 8 (léger à très fort) masquent : visages et plaques y restent
+ *   illisibles. Le niveau 6 (défaut) est le flou d'origine, d'où une
+ *   empreinte inchangée pour les masques sans 'level'.
+ * - 1 à 3 (adoucissement, minimal, très léger), pour le décor, allègent aussi
+ *   l'étage intermédiaire (1/4, moins de passes) : à 1/8 et 6 passes,
+ *   réduire N seul ne changeait presque rien. Ils ne masquent plus vraiment :
+ *   un grand texte ou un visage proches de la caméra peuvent redevenir
+ *   lisibles, dès le niveau 2 et nettement au niveau 1.
  */
 const MASK_BLUR_LEVELS = [
-    -2 => [8, 4, 1], -1 => [12, 4, 2], 0 => [16, 4, 3],
-    1 => [24, 8, 6], 2 => [40, 8, 6], 3 => [64, 8, 6], 4 => [96, 8, 6], 5 => [128, 8, 6],
+    1 => [8, 4, 1], 2 => [12, 4, 2], 3 => [16, 4, 3],
+    4 => [24, 8, 6], 5 => [40, 8, 6], 6 => [64, 8, 6], 7 => [96, 8, 6], 8 => [128, 8, 6],
 ];
-const MASK_BLUR_DEFAULT = 3;
+const MASK_BLUR_DEFAULT = 6;
 
 /** Qualité JPEG des images masquées. */
 const MASK_JPEG_QUALITY = 85;
@@ -152,8 +155,8 @@ function mask_render(string $srcPath): ?string
  * Copie floutée de l'image entière, à la même taille (pour servir de tuile
  * alignée sur l'origine), au niveau demandé (MASK_BLUR_LEVELS).
  *
- * Deux étages : réduction à 1/N (le détail disparaît ; N = 64 au niveau 3), passage à 1/M
- * (1/8 au niveau 3) et flou gaussien (les blocs disparaissent), puis retour à la taille
+ * Deux étages : réduction à 1/N (le détail disparaît ; N = 64 au niveau 6), passage à 1/M
+ * (1/8 au niveau 6) et flou gaussien (les blocs disparaissent), puis retour à la taille
  * d'origine.
  * Un seul étage laisse une pixellisation visible.
  *

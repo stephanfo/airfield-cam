@@ -113,7 +113,7 @@ const CONFIG_EXPECTED = [
         . 'noms [A-Za-z0-9_-], jetons tous différents',
     'mask'         => "liste de zones ['type' => 'opaque'|'blur', 'points' => "
         . "au moins 3 [x, y] entre 0 et 100] attendue ; une zone 'blur' peut "
-        . "ajouter 'level' => -2 à 5 (3 par défaut)",
+        . "ajouter 'level' => 1 à 8 (6 par défaut)",
 ];
 
 /** Forme d'un jeton (et d'un nom de jeton) : sûr en URL, en cookie et en log. */
@@ -162,12 +162,12 @@ function config_mask_ok(mixed $v): bool
             || !is_array($zone['points'] ?? null) || count($zone['points']) < 3) {
             return false;
         }
-        // 'level' (niveau de flou, -2 à 5, voir MASK_BLUR_LEVELS) : facultatif,
+        // 'level' (niveau de flou, 1 à 8, voir MASK_BLUR_LEVELS) : facultatif,
         // zones floues seulement.
         $hasLevel = array_key_exists('level', $zone);
         if (count($zone) !== ($hasLevel ? 3 : 2)
             || ($hasLevel && ($zone['type'] !== 'blur' || !is_int($zone['level'])
-                || $zone['level'] < -2 || $zone['level'] > 5))) {
+                || $zone['level'] < 1 || $zone['level'] > 8))) {
             return false;
         }
         foreach ($zone['points'] as $p) {

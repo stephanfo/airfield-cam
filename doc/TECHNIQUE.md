@@ -103,7 +103,7 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
   Contrôles : `Sec-Fetch-Site: same-origin` ou `Origin` = hôte, sinon 403 ;
   `Content-Type: application/json`, sinon 403 ; corps > 64 Ko → 413 ;
   zones invalides ou liste vide (`mask_normalize`, ≤ 32 zones, ≤ 64 points,
-  `level` entier −2 à 5 sur une zone floue)
+  `level` entier 1 à 8 sur une zone floue)
   → 422 ; écriture impossible → 500 ; sinon 200 `{ok, zones}`.
 - Écriture atomique (temporaire + `rename`). Un `data/mask.json` illisible,
   invalide ou vide bloque le démarrage : le supprimer revient à
@@ -158,11 +158,12 @@ Caméra ──FTP──> serveur:<base>/snap/AAAA/MM/JJ/<CAM_PREFIX>_<canal>_*.j
 ### Masque de confidentialité (`lib_mask.php`)
 - Rendu GD : aplat `#202020` pour `opaque` ; pour `blur`, une copie de
   l'image réduite à 1/N, ré-agrandie à 1/M, floutée, puis remise à taille
-  réelle. N dépend du niveau de la zone (`level`, 1 à 5 → 24, 40, 64, 96,
-  128, avec M = 8 et 6 passes de flou ; `MASK_BLUR_LEVELS`) ; 3 par défaut,
-  omis à l'enregistrement pour garder l'empreinte d'un masque sans niveau.
-  Les niveaux 0, −1, −2 (très léger, minimal, adoucissement : N = 16, 12, 8,
-  M = 4, 3 à 1 passe) ne masquent plus vraiment, voir doc/SECURITE.md.
+  réelle. N, M et le nombre de passes dépendent du niveau de la zone
+  (`level`, `MASK_BLUR_LEVELS`) : de 4 à 8, N = 24, 40, 64, 96, 128 avec
+  M = 8 et 6 passes ; de 1 à 3 (adoucissement, minimal, très léger),
+  N = 8, 12, 16 avec M = 4 et 1 à 3 passes — ceux-là ne masquent plus
+  vraiment, voir doc/SECURITE.md. 6 par défaut, omis à l'enregistrement
+  pour garder l'empreinte d'un masque sans niveau.
   Une copie par niveau utilisé, collée dans le polygone par `imagefilledpolygon(…, IMG_COLOR_TILED)`
   — pas de boucle pixel par pixel. ~100 ms en 1080p, **une fois par image**.
 - Ré-encodage JPEG : les métadonnées EXIF de l'original disparaissent, dont

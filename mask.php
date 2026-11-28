@@ -127,14 +127,14 @@ header('Cache-Control: no-store, max-age=0');
       <option value="blur">Floue</option>
     </select>
     <select id="level" hidden aria-label="Niveau de flou de la zone sélectionnée">
-      <option value="-2">Adoucissement (ne masque pas)</option>
-      <option value="-1">Flou minimal</option>
-      <option value="0">Flou très léger</option>
-      <option value="1">Flou léger</option>
-      <option value="2">Flou modéré</option>
-      <option value="3">Flou normal</option>
-      <option value="4">Flou fort</option>
-      <option value="5">Flou très fort</option>
+      <option value="1">Adoucissement (ne masque pas)</option>
+      <option value="2">Flou minimal</option>
+      <option value="3">Flou très léger</option>
+      <option value="4">Flou léger</option>
+      <option value="5">Flou modéré</option>
+      <option value="6">Flou normal</option>
+      <option value="7">Flou fort</option>
+      <option value="8">Flou très fort</option>
     </select>
     <button id="del" disabled>Supprimer la zone</button>
     <button class="primary" id="save" disabled>Enregistrer</button>
@@ -155,15 +155,15 @@ header('Cache-Control: no-store, max-age=0');
     <img id="photo" src="latest.php?o=1" alt="Dernière image originale">
     <svg id="svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <!-- Aperçu approximatif des niveaux -2 à 5 (le rendu réel est fait par le serveur). -->
-        <filter id="flou-2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.12"/></filter>
-        <filter id="flou-1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.2"/></filter>
-        <filter id="flou0" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.3"/></filter>
-        <filter id="flou1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.5"/></filter>
-        <filter id="flou2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.8"/></filter>
-        <filter id="flou3" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.2"/></filter>
-        <filter id="flou4" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.8"/></filter>
-        <filter id="flou5" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.4"/></filter>
+        <!-- Aperçu approximatif des niveaux 1 à 8 (le rendu réel est fait par le serveur). -->
+        <filter id="flou1" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.12"/></filter>
+        <filter id="flou2" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.2"/></filter>
+        <filter id="flou3" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.3"/></filter>
+        <filter id="flou4" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.5"/></filter>
+        <filter id="flou5" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.8"/></filter>
+        <filter id="flou6" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.2"/></filter>
+        <filter id="flou7" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.8"/></filter>
+        <filter id="flou8" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.4"/></filter>
       </defs>
       <g id="layer"></g>
     </svg>
@@ -190,11 +190,12 @@ header('Cache-Control: no-store, max-age=0');
 (() => {
   "use strict";
   const NS = 'http://www.w3.org/2000/svg';
+  const BLUR_DEFAULT = <?= MASK_BLUR_DEFAULT ?>;   // niveau de flou par défaut (lib_mask.php)
   // Masque actuellement en service (config.php), point de départ de l'édition.
   let zones = <?= json_encode(MASK_ZONES, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
-    .map(z => ({ type: z.type, level: z.level ?? 3, points: z.points.map(p => [Number(p[0]), Number(p[1])]) }));
+    .map(z => ({ type: z.type, level: z.level ?? BLUR_DEFAULT, points: z.points.map(p => [Number(p[0]), Number(p[1])]) }));
   // Niveau de flou, envoyé seulement s'il diffère du défaut (comme le serveur l'enregistre).
-  const levelOf = (z) => (z.type === 'blur' && z.level !== 3 ? z.level : null);
+  const levelOf = (z) => (z.type === 'blur' && z.level !== BLUR_DEFAULT ? z.level : null);
 
   const stage = document.getElementById('stage');
   const svg = document.getElementById('svg');
@@ -321,7 +322,7 @@ header('Cache-Control: no-store, max-age=0');
 
   function finishDraft() {
     if (draft && draft.length >= 3) {
-      zones.push({ type: 'opaque', level: 3, points: draft });
+      zones.push({ type: 'opaque', level: BLUR_DEFAULT, points: draft });
       sel = zones.length - 1;
     }
     draft = null;
