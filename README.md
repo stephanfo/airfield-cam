@@ -7,7 +7,7 @@ l'aéronautique.
 
 **Documentation en ligne :** <https://airfield-cam.ratelet.fr> —
 **Voir en vrai :** [la démo](https://demo.airfield-cam.ratelet.fr/), une heure
-d'images figées de la webcam de l'Aéroclub du Pays d'Ancenis
+d'images figées d'une webcam d'aérodrome
 
 ![Vue Live](doc/screenshot/live.jpg)
 
