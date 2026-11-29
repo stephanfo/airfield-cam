@@ -9,10 +9,15 @@ La procédure de vérification en production est dans
 [DEPLOIEMENT.md](DEPLOIEMENT.md) ; le signalement de vulnérabilité dans
 [SECURITY.md](../SECURITY.md).
 
-Contexte de menace : page publique sans authentification (choix assumé,
-images publiques) ; le sous-dossier `snap/` reçoit les uploads FTP de la
-caméra. Le risque dominant n'est pas le code PHP (aucune entrée
-utilisateur) mais le **canal d'écriture FTP pointé dans l'espace web**.
+Contexte de menace : à l'origine, page publique sans authentification ; le
+sous-dossier `snap/` reçoit les uploads FTP de la caméra. Le risque dominant
+était le **canal d'écriture FTP pointé dans l'espace web**.
+
+Depuis le 2026-11-06 (§7), la webcam peut être **réservée par jeton** et
+masquer des zones de l'image : un adhérent a signalé qu'elle exposait les
+personnes entrant et sortant du club. S'y ajoutent donc deux enjeux — ne
+servir aucune image sans droit, et ne jamais servir l'original à qui n'y a
+pas droit.
 
 ---
 
@@ -175,4 +180,91 @@ porte d'entrée du risque résiduel de ce projet.
   tel quel) — atténué par `nosniff` + `Content-Type: image/jpeg` forcé.
 - Pas de protection DoS applicative au-delà du throttle et de
   `MAX_IMAGES` — relève de l'hébergeur.
-- Endpoints publics sans authentification — choix produit assumé.
+- En mode `public`, endpoints sans authentification — choix de l'instance,
+  explicite (`ACCESS_MODE`), à réserver au consentement de tous.
+- Jeton partagé : quiconque reçoit le lien a l'accès, jusqu'à révocation.
+  Pas de traçabilité individuelle (un jeton par groupe, pas par personne).
+- Fichiers statiques (`logo.png`, `og-image.jpg`, `favicon.png`) servis sans
+  jeton : ils révèlent qu'un site existe à cette adresse, pas son contenu.
+- L'original reste stocké pendant la rétention (voir §7.4).
+
+## 7. Accès par jeton et masque (2026-11-06)
+
+### 7.1 Plus rien n'est servi directement depuis `snap/`
+
+Avant, Apache servait les `.jpg` du contrat en statique. Avec des jetons ce
+n'est plus tenable : les noms sont **horodatés, donc devinables**
+(`cam_01_20261106153000.jpg`, puis +30 s…), et Apache ne sait ni vérifier
+un jeton PHP ni appliquer un masque. Le `.htaccess` refuse désormais **tout**
+`snap/` (et `cache/`, qui contient l'archive masquée) ; les images passent
+par `image.php`, qui revérifie :
+
+- l'accès (jeton, sinon 404 générique) ;
+- `f` : forme stricte, contrat de nommage, **dossier cohérent avec
+  l'horodatage du nom** (sinon une vieille image se ferait passer pour
+  récente en changeant de dossier), `realpath` sous `snap_root()` ;
+- le **droit temporel** : sans `history`, hors fenêtre → 404. Sans ce
+  contrôle, deviner un nom suffirait à parcourir l'archive ;
+- l'original : seulement avec `unmasked`/`admin` ; `o=1` sans droit → 403
+  explicite, pas un repli silencieux.
+
+### 7.2 404 indiscernable
+
+Sans jeton valide en mode token, tous les endpoints renvoient le même 404
+que celui d'Apache : on ne distingue pas une webcam fermée d'une adresse
+vide. Les droits manquants d'un jeton valide donnent des 403 (le porteur
+sait déjà que le site existe).
+
+Le ménage de la rétention tourne **avant** le contrôle d'accès : une webcam
+que personne ne consulte ne doit pas conserver ses images au-delà de la
+rétention. Le throttle (1 passage/min) borne ce qu'un anonyme déclenche.
+
+### 7.3 Jeton : URL, cookie, fuites
+
+- Jetons d'au moins 16 caractères (128 bits recommandés, `random_bytes`) :
+  pas de limitation de tentatives nécessaire. Comparaison `hash_equals`
+  contre chaque jeton, sans court-circuit.
+- Le jeton de l'URL passe en cookie `HttpOnly`, `SameSite=Lax`, `Secure` en
+  HTTPS, limité au chemin de l'app, puis est retiré de la barre d'adresse.
+  `Referrer-Policy: no-referrer` : il ne part jamais en Referer.
+- Les messages d'erreur de configuration ne citent jamais un jeton.
+- `config.php` reste refusé par le `.htaccess` ; il contient maintenant les
+  jetons **en clair** (choix : pouvoir relire et repartager un lien).
+- Page publique qui embarque `latest.jpg?t=…` = jeton publié. Les sites
+  publics du club ont retiré la webcam pour cette raison.
+
+### 7.4 Masque : échec fermé
+
+- Appliqué côté serveur ; le navigateur ne reçoit jamais l'original sans
+  droit. Un masque côté client ne protégerait rien.
+- Toute erreur de rendu (JPEG tronqué pendant l'upload FTP, avertissement
+  GD) → 503, jamais l'original. Masque configuré sans GD → refus de
+  démarrer. Un `cache/` non inscriptible coûte du CPU, pas une fuite.
+- Le ré-encodage retire l'EXIF, donc la vignette embarquée de l'original.
+- Masque enregistré depuis l'éditeur (`data/mask.json`) : droit `admin`
+  exigé, requête même origine (`Sec-Fetch-Site`, sinon `Origin`) et
+  `Content-Type: application/json` — un formulaire d'un autre site ne peut
+  pas l'envoyer. Zones revalidées et bornées côté serveur ; masque vide
+  refusé (on ne retire pas le masque d'un clic). Fichier illisible ou
+  invalide → l'app refuse de démarrer, jamais d'images sans masque.
+  `data/` est refusé par le `.htaccess`.
+- Niveau de flou réglable (1 à 8). De 4 (léger) à 8, l'image est réduite à
+  1/24 au moins avant d'être floutée — le flou reste un masque, pas un
+  adoucissement.
+- Niveaux 1 à 3 (adoucissement, minimal, très léger), pour le décor : ils
+  ne garantissent plus l'illisibilité. Un grand texte ou un visage proches
+  de la caméra peuvent redevenir lisibles (dès 2, nettement à 1). Choix de l'administrateur, signalé dans l'éditeur ; à ne pas
+  utiliser sur une zone de passage.
+- Risque accepté : un jeton `admin` volé permet de changer le masque pour
+  tous. Il ne peut pas le retirer (masque vide refusé), mais peut le réduire
+  à une zone minuscule. Remède : retirer le jeton de `config.php`, supprimer
+  `data/mask.json`.
+- Hors périmètre : l'original existe sur l'hébergement pendant la rétention
+  et transite en FTP. Si cela ne convient pas, masque natif de la caméra.
+
+### 7.5 Vérification
+
+`tools/test-acces.sh` (droits, 404, cookie, masque rendu, échec fermé,
+entrées hostiles, mode public, config invalide) et
+`tools/test-htaccess.sh` (fermeture de `snap/`, `cache/` et `data/`, nouveaux
+points d'entrée).

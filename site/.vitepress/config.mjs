@@ -152,7 +152,7 @@ export default defineConfig({
       // de la route « / », qui n'existe pas : l'utilisateur tombe sur une 404.
       { text: 'Accueil', link: '/', target: '_self' },
       { text: 'Documentation', link: '/doc/' },
-      { text: 'Voir en direct', link: 'https://aeroclub-ancenis.fr/webcam/' },
+      { text: 'Démo', link: 'https://demo.airfield-cam.ratelet.fr/' },
       { text: 'GitHub', link: 'https://github.com/stephanfo/airfield-cam' },
     ],
 

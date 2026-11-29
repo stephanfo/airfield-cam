@@ -14,7 +14,7 @@ images, fait à la volée dans les requêtes plutôt que par un cron.
 
 | Vous voulez… | Lire |
 |---|---|
-| **Voir à quoi ça ressemble** | L'[instance de l'Aéroclub du Pays d'Ancenis](https://aeroclub-ancenis.fr/webcam/) |
+| **Voir à quoi ça ressemble** | La [démo](https://demo.airfield-cam.ratelet.fr/) : une heure d'images figées de l'Aéroclub du Pays d'Ancenis |
 | **Installer une instance** | [Installation & prise en main](../README.md) |
 | **Mettre en ligne et vérifier** que c'est sûr | [Mise en production](DEPLOIEMENT.md) |
 | **Comprendre le produit**, et ce qu'il ne fait pas | [Spécification produit](PRD.md) |

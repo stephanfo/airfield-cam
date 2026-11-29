@@ -6,8 +6,8 @@ page publique d'un terrain d'aviation — mais rien n'est spécifique à
 l'aéronautique.
 
 **Documentation en ligne :** <https://airfield-cam.ratelet.fr> —
-**Voir en vrai :** [la webcam de l'Aéroclub du Pays
-d'Ancenis](https://aeroclub-ancenis.fr/webcam/)
+**Voir en vrai :** [la démo](https://demo.airfield-cam.ratelet.fr/), une heure
+d'images figées de la webcam de l'Aéroclub du Pays d'Ancenis
 
 ![Vue Live](doc/screenshot/live.jpg)
 
@@ -17,7 +17,7 @@ mutualisé et ça tourne.
 
 ## Ce que ça fait
 
-- **Live** — la dernière image, rafraîchie automatiquement, avec un bandeau
+- **Live** — la dernière image, rafraîchie automatiquement, avec un badge
   d'alerte si la caméra se tait.
 - **Timelapse** — rejeu de la dernière heure, lecture/pause, vitesses ×1 à
   ×8, navigation image par image, curseur.
@@ -59,8 +59,10 @@ cp config.example.php config.php
 mkdir snap && chmod 755 snap
 ```
 
-Puis éditer **`config.php`** — au minimum `CAM_PREFIX`, `SITE_TITLE` et
-`SITE_BASE_URL` — et **`.htaccess`** : ajuster `RewriteBase` **et les deux
+Puis éditer **`config.php`** — au minimum `CAM_PREFIX`, `SITE_TITLE`,
+`SITE_BASE_URL`, et l'accès : par défaut `ACCESS_MODE = 'token'` **sans
+aucun jeton**, donc tout répond 404 tant qu'on n'en a pas créé un (ou choisi
+`'public'`) — et **`.htaccess`** : ajuster `RewriteBase` **et les deux
 `ErrorDocument`** au chemin d'installation (`/webcam/` ou `/`). Ces trois
 lignes sont marquées « ⚠️ À ADAPTER » dans le fichier. Oublier les
 `ErrorDocument` ne casse pas la page, mais chaque requête refusée renvoie
@@ -99,11 +101,14 @@ documenté ligne à ligne. Les réglages les plus utiles :
 
 | Constante | Défaut | Rôle |
 |---|---|---|
+| `ACCESS_MODE` | `token` | **Obligatoire.** `token` : accès par lien à jeton, 404 sinon ; `public` : ouvert à tous |
+| `ACCESS_TOKENS` | `[]` | Jetons nommés, droits `history` / `unmasked` / `admin` |
+| `PRIVACY_MASK` | `[]` | Zones masquées (opaques ou floues), à dessiner avec `mask.php` — un masque enregistré depuis l'éditeur (`data/mask.json`) prime |
 | `CAM_PREFIX` | `cam` | Préfixe des fichiers poussés par la caméra |
 | `SITE_TITLE` | `Webcam` | Titre de la page et de l'onglet |
 | `SITE_BASE_URL` | *(vide)* | URL publique, pour l'aperçu de lien. Vide = pas de balises Open Graph |
 | `WINDOW_SECONDS` | `3600` | Durée rejouable en timelapse |
-| `RETENTION_SECONDS` | `3600` | Durée de conservation des images |
+| `RETENTION_SECONDS` | `3600` | Durée de conservation des images (= profondeur de l'historique) |
 | `MAX_IMAGES` | `600` | Borne anti-abus sur la liste JSON |
 | `CORS_ALLOWED_ORIGINS` | `[]` | Origines autorisées à lire `images.php` et `latest.jpg` en `fetch()` |
 
@@ -112,13 +117,25 @@ qui a été supprimé : pour un timelapse de 2 h, passer les **deux** à `7200`.
 Si la rétention est plus courte que la fenêtre, l'app borne automatiquement
 et affiche la durée réellement disponible.
 
+**Accès et masque** : le lien à partager est `<URL>?t=<jeton>` ; le jeton
+passe ensuite en cookie. Le masque est appliqué côté serveur (extension GD
+requise), une fois par image, et mis en cache dans `cache/`. Procédures
+(créer, révoquer, dessiner le masque, déplacer la caméra) :
+[doc/DEPLOIEMENT.md](doc/DEPLOIEMENT.md) §6.
+
 ## Endpoints
 
 | URL | Réponse |
 |---|---|
 | `/` | La page |
 | `/latest.jpg` | Dernière image (JPEG). URL stable pour applis tierces |
-| `/images.php` | Liste JSON de la fenêtre courante + déclenche le ménage |
+| `/images.php` | Liste JSON de la fenêtre courante (ou d'une plage, droit `history`) + déclenche le ménage |
+| `/image.php?f=…` | Une image, après contrôle d'accès, masquée selon les droits |
+| `/mask.php` | Éditeur du masque (droit `admin`) |
+| `/reperes.php` | Éditeur des repères de visibilité et du cadrage de la manche à air (droit `admin`) |
+
+En mode `token`, chaque URL demande le jeton (`?t=` ou cookie) et répond
+404 sans lui. Ne jamais embarquer un lien à jeton dans une page publique.
 
 Les `url` du JSON sont **relatives à la racine de l'app** : un consommateur
 d'une autre origine les préfixe lui-même. Afficher l'image dans une balise
@@ -133,10 +150,10 @@ Le dossier `snap/` est alimenté par FTP : c'est une **zone d'écriture
 partiellement hors de votre contrôle**. Le `.htaccess` fourni empêche
 l'exécution de tout code qui y serait déposé.
 
-Sous `snap/`, seul un chemin conforme au contrat de nommage est servi —
-filtrage sur le chemin complet, pas sur le seul suffixe `.jpg`, faute de quoi
-un `evil.php.jpg` s'exécuterait sur les hébergeurs qui mappent PHP sur toute
-extension `.php` présente dans le nom.
+Rien n'est servi directement depuis `snap/` ni `cache/` : les images
+passent par `image.php`, seul à savoir vérifier un jeton et appliquer le
+masque. Un fichier déposé par FTP (`index.php`, `evil.php.jpg`…) n'est donc
+jamais ni servi ni exécuté.
 
 ⚠️ **Ne pas réordonner les règles rewrite** du `.htaccess`, et ne pas ajouter
 de point d'entrée PHP sans l'inscrire dans la liste blanche. Les règles sont
@@ -153,7 +170,9 @@ Pour signaler une vulnérabilité : [SECURITY.md](SECURITY.md).
 
 ```bash
 php -S 127.0.0.1:8000        # serveur de dev
-php -l lib.php               # lint (pas de tests automatisés)
+php -l lib.php               # lint
+tools/test-acces.sh          # jetons, droits, masque (php -S jetable)
+tools/test-htaccess.sh       # .htaccess sur un vrai Apache local
 ```
 
 En dev, utiliser `latest.php` — la réécriture vers `latest.jpg` est assurée
