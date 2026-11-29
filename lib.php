@@ -959,6 +959,16 @@ function theme_css(): string
     border-bottom: 1px solid var(--bordure);
   }
   header img.logo { height: 44px; width: auto; }
+  .demo-notice {
+    margin: 0;
+    padding: .4rem 1rem;
+    text-align: center;
+    font-size: .85rem;
+    font-weight: 600;
+    color: var(--bleu);
+    background: var(--surface);
+    border-bottom: 3px solid var(--vert);
+  }
   header h1 {
     font-size: 1.05rem;
     font-weight: 700;
@@ -1024,7 +1034,23 @@ function theme_header(): string
     return '<header>' . "\n"
         . '  <img class="logo" src="logo.png" alt="' . $h(SITE_LOGO_ALT) . '">' . "\n"
         . '  <h1>' . $h(SITE_HEADING) . '</h1>' . "\n"
-        . '</header>' . "\n";
+        . '</header>' . "\n"
+        . demo_notice_html();
+}
+
+/**
+ * Bandeau d'instance de démonstration (SITE_DEMO_NOTICE, optionnelle : une
+ * config.php existante sans cette constante reste valide). Vide = rien.
+ */
+function demo_notice_html(): string
+{
+    $txt = defined('SITE_DEMO_NOTICE') && is_string(SITE_DEMO_NOTICE)
+        ? trim(SITE_DEMO_NOTICE) : '';
+    if ($txt === '') {
+        return '';
+    }
+    return '<p class="demo-notice" role="note">'
+        . htmlspecialchars($txt, ENT_QUOTES, 'UTF-8') . '</p>' . "\n";
 }
 
 /**

@@ -62,6 +62,13 @@ const SITE_FOOTER      = 'Image rafraîchie automatiquement';
 const SITE_DESCRIPTION = 'Image en direct et timelapse de la dernière heure.';
 
 /**
+ * Bandeau d'instance de démonstration, affiché sous l'en-tête de chaque page
+ * (ex. « Démonstration — images figées du 29/11/2026, 12 h–13 h »). Vide en
+ * production. Optionnelle : absente, aucun bandeau.
+ */
+const SITE_DEMO_NOTICE = '';
+
+/**
  * URL publique de l'app, slash final inclus. Sert uniquement à construire
  * les balises Open Graph (aperçu de lien WhatsApp/iMessage/réseaux
  * sociaux), qui exigent des URLs absolues : les crawlers ne résolvent pas
