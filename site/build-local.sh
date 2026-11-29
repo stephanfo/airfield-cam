@@ -106,7 +106,7 @@ fi
 
 # La vitrine doit avoir écrasé l'index de VitePress : sans cela, la racine du domaine afficherait
 # la page d'accueil du thème, et les deux CTA seraient perdus.
-if ! grep -q 'Voir une instance en direct' "$OUT/index.html"; then
+if ! grep -q 'Voir la démo' "$OUT/index.html"; then
   echo "   ✗ index.html n'est pas la vitrine (index de VitePress non écrasé ?)"; fail=1
 fi
 

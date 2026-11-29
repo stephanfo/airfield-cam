@@ -6,8 +6,8 @@ page publique d'un terrain d'aviation — mais rien n'est spécifique à
 l'aéronautique.
 
 **Documentation en ligne :** <https://airfield-cam.ratelet.fr> —
-**Voir en vrai :** [la webcam de l'Aéroclub du Pays
-d'Ancenis](https://aeroclub-ancenis.fr/webcam/)
+**Voir en vrai :** [la démo](https://demo.airfield-cam.ratelet.fr/), une heure
+d'images figées de la webcam de l'Aéroclub du Pays d'Ancenis
 
 ![Vue Live](doc/screenshot/live.jpg)
 
